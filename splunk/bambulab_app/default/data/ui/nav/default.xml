@@ -1,5 +1,6 @@
 <nav search_view="search">
   <view name="bambu_printer_overview" default="true" />
+  <view name="bambu_filament_overview" />
   <view name="bambu_print_jobs" />
   <view name="bambu_print_history" />
   <view name="search" />

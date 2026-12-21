@@ -1,4 +1,4 @@
-<form version="1.1" theme="light" stylesheet="hide_edit.css">
+<form version="1.1" theme="light" stylesheet="hide_edit.css" script="bambu_colors.js">
   <label>Print Job Details</label>
   <description>Technical data for one observed print. The event timeline shows reported filament source changes, printer state and HMS events. The full chronological table at the bottom includes the initial observations, raw extruder assignments and all available event context. Older jobs use sampled inference.</description>
   <fieldset submitButton="false">
@@ -94,7 +94,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:st
   </row>
   <row depends="$job_host$">
     <panel>
-      <table>
+      <table id="bambu_job_events">
         <title>Chronological events - exact time, filament and nozzle</title>
         <search>
           <query>
@@ -302,7 +302,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:ams
   </row>
   <row depends="$job_host$">
     <panel>
-      <table>
+      <table id="bambu_job_full_timeline">
         <title>Chronological timeline - state, errors and filament / tool events</title>
         <search>
           <query>
@@ -321,7 +321,10 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:st
 | spath path=hms{} output=current_codes
 | eval prior_raw=if(is_sample=1,if(timeline_action="source_switched",prior_selected,prior_tray),coalesce(from_tray_raw,previous_tray_raw)), next_raw=if(is_sample=1,sampled_tray,to_tray_raw)
 | eval prior_label=case(isnotnull(from_source),from_source,isnotnull(previous_source),previous_source,prior_raw=255,"No tray reported",prior_raw=254,"External spool",prior_raw&gt;=0 AND prior_raw&lt;=15,"AMS ".(floor(prior_raw/4)+1).", slot ".((prior_raw%4)+1),isnotnull(prior_raw),"Raw tray ".prior_raw), next_label=case(isnotnull(to_source),to_source,next_raw=255,"No tray reported",next_raw=254,"External spool",next_raw&gt;=0 AND next_raw&lt;=15,"AMS ".(floor(next_raw/4)+1).", slot ".((next_raw%4)+1),isnotnull(next_raw),"Raw tray ".next_raw)
-| eval from_label=if(isnotnull(from_material),prior_label." (".from_material.")",if(isnotnull(previous_material) AND isnull(from_source),prior_label." (".previous_material.")",prior_label)), to_label=if(isnotnull(to_material),next_label." (".to_material.")",next_label)
+| eval prior_material=coalesce(from_material,if(isnull(from_source),previous_material,null())), prior_rgba=upper(coalesce(from_rgba,if(isnull(from_source),previous_rgba,null()))), next_rgba=upper(to_rgba)
+| eval prior_color=if((len(prior_rgba)=6 OR len(prior_rgba)=8) AND prior_rgba=replace(prior_rgba,"[^0-9A-F]",""),"#".substr(prior_rgba,1,6),null()), next_color=if((len(next_rgba)=6 OR len(next_rgba)=8) AND next_rgba=replace(next_rgba,"[^0-9A-F]",""),"#".substr(next_rgba,1,6),null())
+| eval prior_context=mvjoin(mvappend(prior_material,prior_color)," · "), next_context=mvjoin(mvappend(to_material,next_color)," · ")
+| eval from_label=if(isnotnull(prior_context),coalesce(prior_label,"Unknown")." (".prior_context.")",prior_label), to_label=if(isnotnull(next_context),coalesce(next_label,"Unknown")." (".next_context.")",next_label)
 | eval category=case(timeline_action="status","Printer state",timeline_action="error","HMS / error",like(timeline_action,"source_%"),"AMS source",like(timeline_action,"tool_%"),"Active tool",like(timeline_action,"assignment_%"),"Tool assignment",true(),"Other")
 | eval evidence=if(is_sample=1,"Sampled inference",if(timeline_action="assignment_initial" OR timeline_action="assignment_changed","Raw assignment","Reported event"))
 | eval detail=case(timeline_action="status",coalesce(previous,"Initial observation")." → ".state,timeline_action="error",if(hms_initial="true","Initial alert snapshot",if(active="true","Active alert","Alert cleared"))." | Added: ".coalesce(mvjoin(added_codes,", "),"-")." | Cleared: ".coalesce(mvjoin(cleared_codes,", "),"-")." | Current: ".coalesce(mvjoin(current_codes,", "),"-")." | Print code: ".coalesce(print_code_hex,"-")." | Machine code: ".coalesce(tostring(mc_code),"-"),timeline_action="source_initial",coalesce(to_label,"Unknown source"),like(timeline_action,"source_%"),coalesce(from_label,"Unknown")." → ".coalesce(to_label,"Unknown"),timeline_action="tool_initial",coalesce(to_tool,"Unknown tool"),timeline_action="tool_switched",coalesce(from_tool,prior_tool,"Unknown")." → ".coalesce(to_tool,sampled_tool,"Unknown"),like(timeline_action,"assignment_%"),coalesce(tool,"Unknown tool")." | slot word ".coalesce(tostring(from_slot_word_raw),"initial")." → ".coalesce(tostring(to_slot_word_raw),"unknown")." | holder ".coalesce(tostring(from_hotend_raw),"initial")." → ".coalesce(tostring(to_hotend_raw),"unknown"),true(),timeline_action)

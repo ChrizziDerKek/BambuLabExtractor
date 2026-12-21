@@ -1,4 +1,4 @@
-<form version="1.1" theme="light" stylesheet="hide_edit.css">
+<form version="1.1" theme="light" stylesheet="hide_edit.css" script="bambu_colors.js">
   <label>Printer Overview</label>
   <description>Latest observed printer state, X2D tool temperatures, job progress, AMS and device health. Missing samples are shown as gaps. Last-seen time is shown because the printer or collector may be offline.</description>
   <fieldset submitButton="false">
@@ -210,7 +210,7 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:tele
   </row>
   <row>
     <panel>
-      <table>
+      <table id="bambu_overview_inventory">
         <title>AMS - latest slot inventory</title>
         <search>
           <query>

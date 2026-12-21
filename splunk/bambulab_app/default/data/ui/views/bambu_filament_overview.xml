@@ -1,0 +1,143 @@
+<form version="1.1" theme="light" stylesheet="hide_edit.css" script="bambu_colors.js">
+  <label>Filament Overview</label>
+  <description>Last reported AMS inventory and recorded filament usage by printer, material, product and RGB color. Remaining percentages are printer estimates. Usage includes only completed observations wholly within the selected period, with dedicated source events (collector 0.3.0 or later). It is not a physical spool ID or an extrusion measurement.</description>
+  <search id="bambu_filament_usage_base">
+    <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ job_id=* (sourcetype="bambu:job" OR sourcetype="bambu:status" OR (sourcetype="bambu:filament" channel="ams" action IN ("source_initial","source_loaded","source_unloaded","source_switched")))
+| addinfo
+| eval terminal=if(sourcetype="bambu:job",_time,null()), observation_start=if(sourcetype="bambu:job",coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)),null())
+| eventstats max(terminal) AS job_end min(observation_start) AS job_start by host job_id
+| where isnotnull(job_end) AND isnotnull(job_start) AND job_start&gt;=info_min_time AND _time&gt;=job_start AND _time&lt;=job_end
+| eval source_event=if(sourcetype="bambu:filament",1,0), priority=case(sourcetype="bambu:job",3,source_event=1,2,true(),1)
+| eval source_tray=if(source_event=1,tonumber(to_tray_raw),null()), source_material=if(source_event=1,coalesce(to_material,"Unknown"),null()), source_product=if(source_event=1,coalesce(to_sub_brand,"Unknown"),null()), normalized_rgba=upper(to_rgba)
+| eval source_rgb=if(source_event=1,if((len(normalized_rgba)=6 OR len(normalized_rgba)=8) AND normalized_rgba=replace(normalized_rgba,"[^0-9A-F]",""),"#".substr(normalized_rgba,1,6),"Unknown"),null()), reported_phase=if(sourcetype="bambu:job",outcome,state)
+| sort 0 host job_id _time priority
+| streamstats last(source_tray) AS tray last(source_material) AS Material last(source_product) AS Product last(source_rgb) AS Color last(reported_phase) AS phase by host job_id
+| sort 0 host job_id -_time -priority
+| streamstats current=f last(_time) AS next_epoch by host job_id
+| eval interval_s=if(isnotnull(next_epoch) AND next_epoch&gt;=_time, next_epoch-_time,0), running_s=if(phase="RUNNING",interval_s,0), selection=if(source_event=1 AND action IN ("source_loaded","source_switched"),1,0), changed=if(source_event=1 AND action="source_switched",1,0)
+| where tray&gt;=0 AND tray&lt;=15 AND (interval_s&gt;0 OR selection=1)
+| eval slot_label="AMS ".(floor(tray/4)+1).", slot ".((tray%4)+1), used_until=if(interval_s&gt;0,next_epoch,_time)
+| stats sum(interval_s) AS selected_s sum(running_s) AS running_s sum(selection) AS Selections sum(changed) AS SwitchIns dc(job_id) AS Observations max(used_until) AS last_seen values(slot_label) AS Slots by host Material Product Color
+| eval Printer=host, "Selected time"=tostring(round(selected_s),"duration"), "Running time"=tostring(round(running_s),"duration"), "Last selected"=strftime(last_seen,"%Y-%m-%d %H:%M:%S"), "Running minutes"=round(running_s/60,2), "Selected minutes"=round(selected_s/60,2)
+| sort 0 - selected_s Printer Material Product Color
+</query>
+    <earliest>$period.earliest$</earliest>
+    <latest>$period.latest$</latest>
+  </search>
+  <fieldset submitButton="false">
+    <input type="dropdown" token="printer" searchWhenChanged="true">
+      <label>Printer</label>
+      <choice value="*">All printers</choice>
+      <default>*</default>
+      <search>
+        <query>index=bambulab_data source="bambu-cloud" sourcetype="bambu:ams" | stats count by host | sort host | table host</query>
+        <earliest>0</earliest>
+        <latest>now</latest>
+      </search>
+      <fieldForLabel>host</fieldForLabel>
+      <fieldForValue>host</fieldForValue>
+    </input>
+    <input type="time" token="period">
+      <label>Usage and history range</label>
+      <default>
+        <earliest>0</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <table id="bambu_filament_inventory">
+        <title>Latest reported AMS inventory (all time)</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
+| sort 0 - _time
+| dedup host ams_id
+| eval Slot=split("1,2,3,4",",")
+| mvexpand Slot
+| eval Material=case(Slot="1",slot1_material,Slot="2",slot2_material,Slot="3",slot3_material,Slot="4",slot4_material), Product=case(Slot="1",slot1_sub_brand,Slot="2",slot2_sub_brand,Slot="3",slot3_sub_brand,Slot="4",slot4_sub_brand), remain=tonumber(case(Slot="1",slot1_remaining_pct,Slot="2",slot2_remaining_pct,Slot="3",slot3_remaining_pct,Slot="4",slot4_remaining_pct)), rgba=upper(case(Slot="1",slot1_rgba,Slot="2",slot2_rgba,Slot="3",slot3_rgba,Slot="4",slot4_rgba))
+| eval Color=if((len(rgba)=6 OR len(rgba)=8) AND rgba=replace(rgba,"[^0-9A-F]",""),"#".substr(rgba,1,6),null()), RemainingPct=if(remain&gt;=0 AND remain&lt;=100,remain,null()), Printer=host, AMS=tonumber(ams_id)+1
+| eval Material=coalesce(Material,"Unknown / empty"), Product=coalesce(Product,"-"), "Remaining (%)"=RemainingPct, "Last seen"=strftime(_time,"%Y-%m-%d %H:%M:%S"), "Sample age"=tostring(floor(max(0,now()-_time)),"duration")
+| sort 0 Printer AMS Slot
+| table Printer AMS Slot Material Product Color "Remaining (%)" "Last seen" "Sample age"
+</query>
+          <earliest>0</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="count">25</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table id="bambu_filament_usage">
+        <title>Recorded usage by filament profile</title>
+        <search base="bambu_filament_usage_base">
+          <query>| table Printer Material Product Color Observations Selections SwitchIns "Selected time" "Running time" Slots "Last selected"</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="count">25</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <chart>
+        <title>Selected time and time in RUNNING state (minutes)</title>
+        <search base="bambu_filament_usage_base">
+          <query>| eval Filament=Printer." / ".Product." / ".Color
+| table Filament "Selected minutes" "Running minutes"</query>
+        </search>
+        <option name="charting.chart">bar</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleX.text">Minutes</option>
+        <option name="charting.axisTitleY.visibility">collapsed</option>
+        <option name="charting.fieldColors">{"Selected minutes":0x4C78A8,"Running minutes":0x59A14F}</option>
+        <option name="height">300</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <chart>
+        <title>Reported remaining percentage over time</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
+| eval Slot=split("1,2,3,4",",")
+| mvexpand Slot
+| eval Material=case(Slot="1",slot1_material,Slot="2",slot2_material,Slot="3",slot3_material,Slot="4",slot4_material), Product=case(Slot="1",slot1_sub_brand,Slot="2",slot2_sub_brand,Slot="3",slot3_sub_brand,Slot="4",slot4_sub_brand), remain=tonumber(case(Slot="1",slot1_remaining_pct,Slot="2",slot2_remaining_pct,Slot="3",slot3_remaining_pct,Slot="4",slot4_remaining_pct)), rgba=upper(case(Slot="1",slot1_rgba,Slot="2",slot2_rgba,Slot="3",slot3_rgba,Slot="4",slot4_rgba))
+| eval Color=if((len(rgba)=6 OR len(rgba)=8) AND rgba=replace(rgba,"[^0-9A-F]",""),"#".substr(rgba,1,6),null()), RemainingPct=if(remain&gt;=0 AND remain&lt;=100,remain,null()), Printer=host, AMS=tonumber(ams_id)+1
+| where isnotnull(RemainingPct) AND isnotnull(Material)
+| eval series=Printer." / AMS ".AMS." slot ".Slot." / ".coalesce(Product,Material)." ".coalesce(Color,"Unknown")
+| timechart fixedrange=f bins=180 latest(RemainingPct) by series limit=0 useother=f usenull=f
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.chart.nullValueMode">gaps</option>
+        <option name="charting.axisY.minimumNumber">0</option>
+        <option name="charting.axisY.maximumNumber">100</option>
+        <option name="charting.axisTitleY.text">%</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">320</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <html>
+        <p>Selected time is the time between reported AMS source selections and the next source or completed job boundary. Running time counts only the intervals in RUNNING state; pauses and preparation are excluded. Both are observations, not extrusion or consumption measurements.</p>
+        <p>Observations counts completed job observations, Selections counts reported loads and source switches, and SwitchIns counts transitions to a different source. Profile totals combine identical material, product and RGB color, even if a spool was replaced. Unknown metadata stays unknown. Older sampled jobs, ongoing jobs and jobs crossing the selected range are excluded from usage totals.</p>
+        <p>The latest inventory may be stale when the printer is idle or offline. Refer to the last seen time. Remaining percentages can fluctuate and are not calibrated weight measurements.</p>
+      </html>
+    </panel>
+  </row>
+</form>
