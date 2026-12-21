@@ -96,17 +96,25 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
         <title>Print history</title>
         <search>
           <query>
-index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+index=bambulab_data source="bambu-cloud" sourcetype="bambu:job" host=$printer|s$
+| eval start_epoch=coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)), end_epoch=_time
+| where isnotnull(start_epoch) AND start_epoch&lt;=end_epoch
+| eval job_key=coalesce(job_id,"legacy"), window_start=floor(start_epoch), window_end=ceil(end_epoch)+1
+| eval start_epoch=printf("%.3f",start_epoch), end_epoch=printf("%.3f",end_epoch)
+| eval Finished=strftime(_time,"%Y-%m-%d %H:%M:%S"), Printer=host, "Print name"=coalesce(trim(name),"Unnamed print"), Result=outcome, Layers=total_layers, Duration=tostring(observed_s,"duration"), Pauses=pause_count, "Start observed"=if(start_observed="true","Yes","No"), "AMS switches"=if(isnull(ams_source_switches),"Not tracked",tostring(ams_source_switches)), "Tool switches"=if(isnull(tool_switches),"Not tracked",tostring(tool_switches))
 | sort 0 - _time
-| eval name=coalesce(trim(name),"Unnamed print"), duration=tostring(observed_s,"duration"), paused=round(observed_pause_ms/1000,1), start_seen=if(start_observed="true","Yes","No")
-| table _time host name outcome total_layers duration paused pause_count start_seen
-| rename host AS Printer name AS "Print name" outcome AS Result total_layers AS Layers duration AS "Observed duration" paused AS "Paused (s)" pause_count AS Pauses start_seen AS "Start observed"
+| dedup Printer job_key start_epoch end_epoch
+| table Finished Printer "Print name" Result Layers Duration Pauses "Start observed" "AMS switches" "Tool switches" job_key start_epoch end_epoch window_start window_end
 </query>
           <earliest>$period.earliest$</earliest>
           <latest>$period.latest$</latest>
         </search>
-        <option name="drilldown">none</option>
+        <option name="drilldown">row</option>
         <option name="count">20</option>
+        <fields>Finished,Printer,Print name,Result,Layers,Duration,Pauses,Start observed,AMS switches,Tool switches</fields>
+        <drilldown>
+          <link>bambu_print_job_details?form.job_host=$row.Printer|u$&amp;form.job_key=$row.job_key|u$&amp;form.job_start=$row.start_epoch|u$&amp;form.job_end=$row.end_epoch|u$&amp;form.window_start=$row.window_start|u$&amp;form.window_end=$row.window_end|u$</link>
+        </drilldown>
       </table>
     </panel>
   </row>

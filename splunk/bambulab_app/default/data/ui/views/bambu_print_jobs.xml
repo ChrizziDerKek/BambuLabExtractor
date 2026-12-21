@@ -1,0 +1,55 @@
+<form version="1.1" theme="light" stylesheet="hide_edit.css">
+  <label>Print Jobs</label>
+  <description>Select a completed or failed observed print to open its technical details. Older jobs use the recorded time window; newer jobs have a dedicated observation ID.</description>
+  <fieldset submitButton="false">
+    <input type="time" token="period">
+      <label>Time range</label>
+      <default>
+        <earliest>-30d</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+    <input type="dropdown" token="printer" searchWhenChanged="true">
+      <label>Printer</label>
+      <choice value="*">All printers</choice>
+      <default>*</default>
+      <search>
+        <query>
+index=bambulab_data source="bambu-cloud" sourcetype="bambu:job" | stats count by host | sort host | table host
+</query>
+        <earliest>-90d</earliest>
+        <latest>now</latest>
+      </search>
+      <fieldForLabel>host</fieldForLabel>
+      <fieldForValue>host</fieldForValue>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <table>
+        <title>Observed print jobs — select a row for details</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" sourcetype="bambu:job" host=$printer|s$
+| eval start_epoch=coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)), end_epoch=_time
+| where isnotnull(start_epoch) AND start_epoch&lt;=end_epoch
+| eval job_key=coalesce(job_id,"legacy"), window_start=floor(start_epoch), window_end=ceil(end_epoch)+1
+| eval start_epoch=printf("%.3f",start_epoch), end_epoch=printf("%.3f",end_epoch)
+| eval Finished=strftime(_time,"%Y-%m-%d %H:%M:%S"), Printer=host, "Print name"=coalesce(trim(name),"Unnamed print"), Result=outcome, Layers=total_layers, Duration=tostring(observed_s,"duration"), Pauses=pause_count, "Start observed"=if(start_observed="true","Yes","No"), "AMS switches"=if(isnull(ams_source_switches),"Not tracked",tostring(ams_source_switches)), "Tool switches"=if(isnull(tool_switches),"Not tracked",tostring(tool_switches))
+| sort 0 - _time
+| dedup Printer job_key start_epoch end_epoch
+| table Finished Printer "Print name" Result Layers Duration Pauses "Start observed" "AMS switches" "Tool switches" job_key start_epoch end_epoch window_start window_end
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">row</option>
+        <option name="count">25</option>
+        <fields>Finished,Printer,Print name,Result,Layers,Duration,Pauses,Start observed,AMS switches,Tool switches</fields>
+        <drilldown>
+          <link>bambu_print_job_details?form.job_host=$row.Printer|u$&amp;form.job_key=$row.job_key|u$&amp;form.job_start=$row.start_epoch|u$&amp;form.job_end=$row.end_epoch|u$&amp;form.window_start=$row.window_start|u$&amp;form.window_end=$row.window_end|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+</form>
