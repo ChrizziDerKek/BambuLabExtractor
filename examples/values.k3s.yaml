@@ -1,0 +1,19 @@
+# Copy this file to values.local.yaml outside the source checkout.
+splunk:
+  hecUrl: "https://splunk.example.org:8088/services/collector/event"
+  index: bambulab_data
+  skipTlsVerify: false
+
+budget:
+  dailyMB: 250
+  dayZone: UTC
+
+bambu:
+  includeNames: false
+  requestSnapshot: false
+
+# The local K3s deployment helper sets the hostname selector automatically.
+# For a manual installation or a registry image, configure this as needed.
+nodeSelector: {}
+
+existingSecret: bambu-tokens
