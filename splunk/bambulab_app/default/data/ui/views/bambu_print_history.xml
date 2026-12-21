@@ -1,0 +1,261 @@
+<form version="1.1" theme="dark">
+  <label>Print History and Usage</label>
+  <description>Observed finished/failed jobs, durations and pauses, HMS alert changes, and actual Splunk license usage for the entire bambulab_data index. Jobs interrupted by disconnects may be missing or partial.</description>
+  <fieldset submitButton="false">
+    <input type="time" token="period">
+      <label>Time range</label>
+      <default>
+        <earliest>-7d</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+    <input type="dropdown" token="printer" searchWhenChanged="true">
+      <label>Printer</label>
+      <choice value="*">All printers</choice>
+      <default>*</default>
+      <search>
+        <query>index=bambulab_data source="bambu-cloud" sourcetype="bambu:telemetry" | stats count by host | sort host | table host</query>
+        <earliest>-30d</earliest>
+        <latest>now</latest>
+      </search>
+      <fieldForLabel>host</fieldForLabel>
+      <fieldForValue>host</fieldForValue>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <single>
+        <title>Observed jobs</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| stats count AS Jobs
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Finished</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| stats count(eval(outcome="FINISH")) AS Finished
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Failed</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| stats count(eval(outcome="FAILED")) AS Failed
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Observed success rate (%)</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| stats count(eval(outcome="FINISH")) AS finished count AS observed
+| eval rate=if(observed&gt;0,round(100*finished/observed,1),null())
+| table rate
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>Print history</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| sort 0 - _time
+| eval name=coalesce(trim(name),"Unnamed print"), duration=tostring(observed_s,"duration"), paused=round(observed_pause_ms/1000,1), start_seen=if(start_observed="true","Yes","No")
+| table _time host name outcome total_layers duration paused pause_count start_seen
+| rename host AS Printer name AS "Print name" outcome AS Result total_layers AS Layers duration AS "Observed duration" paused AS "Paused (s)" pause_count AS Pauses start_seen AS "Start observed"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="count">20</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <chart>
+        <title>Observed outcomes per day</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| timechart span=1d count by outcome limit=0 usenull=f useother=f
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.nullValueMode">gaps</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">300</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.axisY.includeZero">true</option>
+        <option name="charting.axisTitleY.text">Prints</option>
+        <option name="charting.fieldColors">{"FINISH":0x2EAD72,"FAILED":0xD94D4D}</option>
+      </chart>
+    </panel>
+    <panel>
+      <chart>
+        <title>Observed print and pause time per day</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| eval print_hours=observed_s/3600, pause_hours=observed_pause_ms/3600000, active_hours=max(print_hours-pause_hours,0)
+| timechart span=1d sum(active_hours) AS "Observed non-paused hours" sum(pause_hours) AS "Paused hours"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.nullValueMode">gaps</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">300</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.axisTitleY.text">Hours</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>HMS alert history</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:error"
+| sort 0 - _time
+| spath path=hms_added{} output=added_codes
+| spath path=hms_cleared{} output=cleared_codes
+| spath path=hms{} output=current_codes
+| eval alert_state=if(active="true","Active","Cleared"), initial_sample=if(hms_initial="true","Yes","No")
+| table _time host alert_state initial_sample added_codes cleared_codes current_codes print_code_hex
+| rename host AS Printer alert_state AS State initial_sample AS "Initial snapshot" added_codes AS Added cleared_codes AS Cleared current_codes AS "Reported HMS codes" print_code_hex AS "Print code"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="count">20</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>Event counts by type (selected printers)</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype!="bambu:test"
+| stats count AS Events by sourcetype
+| sort 0 - Events
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <single>
+        <title>Actual licensed volume - all printers (MB)</title>
+        <search>
+          <query>
+index=_internal source=*license_usage.log* type=Usage idx=bambulab_data
+| stats sum(b) AS bytes
+| eval MB=round(coalesce(bytes,0)/1000000,4)
+| table MB
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <chart>
+        <title>Actual licensed ingest per day - entire index</title>
+        <search>
+          <query>
+index=_internal source=*license_usage.log* type=Usage idx=bambulab_data
+| timechart span=1d sum(b) AS bytes
+| eval "Indexed MB"=round(coalesce(bytes,0)/1000000,4)
+| fields _time "Indexed MB"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.nullValueMode">gaps</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">300</option>
+        <option name="charting.axisTitleY.text">MB/day</option>
+        <option name="charting.axisY.includeZero">true</option>
+      </chart>
+    </panel>
+    <panel>
+      <table>
+        <title>Licensed volume by event type - entire index</title>
+        <search>
+          <query>
+index=_internal source=*license_usage.log* type=Usage idx=bambulab_data
+| stats sum(b) AS Bytes by st
+| eval MB=round(Bytes/1000000,4)
+| sort 0 - Bytes
+| rename st AS Sourcetype
+| table Sourcetype Bytes MB
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</form>

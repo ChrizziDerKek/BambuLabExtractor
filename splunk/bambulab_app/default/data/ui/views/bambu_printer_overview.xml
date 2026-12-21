@@ -1,0 +1,335 @@
+<form version="1.1" theme="dark">
+  <label>Printer Overview</label>
+  <description>Latest observed printer state, X2D tool temperatures, job progress, AMS and device health. Missing samples are shown as gaps. Last-seen time is shown because the printer or collector may be offline.</description>
+  <fieldset submitButton="false">
+    <input type="time" token="period">
+      <label>Time range</label>
+      <default>
+        <earliest>-4h</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+    <input type="dropdown" token="printer" searchWhenChanged="true">
+      <label>Printer</label>
+      <selectFirstChoice>true</selectFirstChoice>
+      <search>
+        <query>index=bambulab_data source="bambu-cloud" sourcetype="bambu:telemetry" | stats count by host | sort host | table host</query>
+        <earliest>-30d</earliest>
+        <latest>now</latest>
+      </search>
+      <fieldForLabel>host</fieldForLabel>
+      <fieldForValue>host</fieldForValue>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <single>
+        <title>Last observed state</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| sort 0 - _time
+| head 1
+| table state
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Print progress (%)</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| sort 0 - _time
+| head 1
+| table progress_pct
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Remaining time (min)</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| sort 0 - _time
+| head 1
+| table remaining_min
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Latest telemetry sample</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| sort 0 - _time
+| head 1
+| eval last_report=strftime(_time,"%Y-%m-%d %H:%M:%S")
+| table last_report
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>Latest temperatures and connectivity</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| sort 0 - _time
+| head 1
+| eval layer=if(layers&gt;0 AND layer&gt;layers,null(),layer)
+| table host state active_nozzle left_c left_target_c right_c right_target_c bed_c bed_target_c chamber_c layer layers wifi_dbm speed_pct
+| rename host AS Printer state AS State active_nozzle AS "Active tool" left_c AS "Left (°C)" left_target_c AS "Left target" right_c AS "Right (°C)" right_target_c AS "Right target" bed_c AS "Bed (°C)" bed_target_c AS "Bed target" chamber_c AS "Chamber (°C)" layer AS Layer layers AS "Total layers" wifi_dbm AS "Wi-Fi (dBm)" speed_pct AS "Speed (%)"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <chart>
+        <title>X2D nozzle temperatures</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| timechart fixedrange=f bins=240 avg(left_c) AS "Left" avg(left_target_c) AS "Left target" avg(right_c) AS "Right" avg(right_target_c) AS "Right target"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.chart">line</option>
+        <option name="charting.chart.nullValueMode">gaps</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">300</option>
+        <option name="charting.axisTitleY.text">°C</option>
+        <option name="charting.axisY.includeZero">true</option>
+        <option name="charting.fieldColors">{"Left":0xE76F51,"Left target":0xF5B7A6,"Right":0x3498DB,"Right target":0xA9D6F5}</option>
+      </chart>
+    </panel>
+    <panel>
+      <chart>
+        <title>Bed and chamber temperatures</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| timechart fixedrange=f bins=240 avg(bed_c) AS "Bed" avg(bed_target_c) AS "Bed target" avg(chamber_c) AS "Chamber"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.chart">line</option>
+        <option name="charting.chart.nullValueMode">gaps</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">300</option>
+        <option name="charting.axisTitleY.text">°C</option>
+        <option name="charting.axisY.includeZero">true</option>
+        <option name="charting.fieldColors">{"Bed":0xE9A23B,"Bed target":0xF3CC8C,"Chamber":0x2BBBAD}</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <chart>
+        <title>Print progress (%)</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| timechart fixedrange=f bins=240 latest(progress_pct) AS "Progress"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.chart">line</option>
+        <option name="charting.chart.nullValueMode">gaps</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">300</option>
+        <option name="charting.axisY.minimumNumber">0</option>
+        <option name="charting.axisY.maximumNumber">100</option>
+        <option name="charting.axisTitleY.text">%</option>
+      </chart>
+    </panel>
+    <panel>
+      <chart>
+        <title>Layer progression</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| eval layer=if(layers&gt;0 AND layer&gt;layers,null(),layer)
+| timechart fixedrange=f bins=240 latest(layer) AS "Current layer" latest(layers) AS "Total layers"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.chart">line</option>
+        <option name="charting.chart.nullValueMode">gaps</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">300</option>
+        <option name="charting.axisY.includeZero">true</option>
+        <option name="charting.axisTitleY.text">Layers</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>AMS - latest slot inventory</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
+| sort 0 - _time
+| dedup host ams_id
+| eval slot=split("1,2,3,4",",")
+| mvexpand slot
+| eval material=case(slot="1",slot1_material,slot="2",slot2_material,slot="3",slot3_material,slot="4",slot4_material), type=case(slot="1",slot1_sub_brand,slot="2",slot2_sub_brand,slot="3",slot3_sub_brand,slot="4",slot4_sub_brand), remain=case(slot="1",slot1_remaining_pct,slot="2",slot2_remaining_pct,slot="3",slot3_remaining_pct,slot="4",slot4_remaining_pct), rgba=case(slot="1",slot1_rgba,slot="2",slot2_rgba,slot="3",slot3_rgba,slot="4",slot4_rgba)
+| eval color=if(len(rgba)&gt;=6,"#".substr(rgba,1,6),null()), material=coalesce(material,"Unknown / empty"), last_seen=strftime(_time,"%Y-%m-%d %H:%M:%S")
+| sort 0 ams_id slot
+| table ams_id slot material type color remain last_seen
+| rename ams_id AS AMS slot AS Slot material AS Material type AS Type color AS "Color (RGB)" remain AS "Remaining (%)" last_seen AS "Last seen"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>AMS - environment and drying</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
+| sort 0 - _time
+| dedup host ams_id
+| eval last_seen=strftime(_time,"%Y-%m-%d %H:%M:%S")
+| table ams_id temp_c humidity_pct humidity_level dry_remaining_min last_seen
+| rename ams_id AS AMS temp_c AS "Temperature (°C)" humidity_pct AS "Humidity (%)" humidity_level AS "Humidity level" dry_remaining_min AS "Drying remaining (min)" last_seen AS "Last seen"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <chart>
+        <title>AMS humidity over time</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
+| timechart fixedrange=f bins=240 avg(humidity_pct) by ams_id limit=0 useother=f usenull=f
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.chart">line</option>
+        <option name="charting.chart.nullValueMode">gaps</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">300</option>
+        <option name="charting.axisY.minimumNumber">0</option>
+        <option name="charting.axisY.maximumNumber">100</option>
+        <option name="charting.axisTitleY.text">% RH</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>Status transitions</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:status"
+| sort 0 - _time
+| eval name=trim(name)
+| table _time previous state name initial
+| rename previous AS Previous state AS State name AS "Print name" initial AS "Initial sample"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="count">15</option>
+      </table>
+    </panel>
+    <panel>
+      <table>
+        <title>Latest reported alerts</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:error"
+| sort 0 - _time
+| head 1
+| spath path=hms{} output=hms_codes
+| eval alert_state=if(active="true","Active","Cleared"), codes=coalesce(mvjoin(hms_codes,", "), "None")
+| table _time alert_state codes print_code_hex mc_code
+| rename alert_state AS State codes AS "Reported HMS codes" print_code_hex AS "Print code" mc_code AS "Machine code"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>Device configuration</title>
+        <search>
+          <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:device"
+| sort 0 - _time
+| head 1
+| table _time nozzle_0_type nozzle_0_diameter_raw nozzle_1_type nozzle_1_diameter_raw spaghetti_detector printing_monitor first_layer_inspector chamber_light firmware_ota ota_new_version ams_new_version
+| rename nozzle_0_type AS "Nozzle 0" nozzle_0_diameter_raw AS "Diameter 0 (reported)" nozzle_1_type AS "Nozzle 1" nozzle_1_diameter_raw AS "Diameter 1 (reported)" spaghetti_detector AS "Spaghetti detection" printing_monitor AS "Print monitoring" first_layer_inspector AS "First layer inspection" chamber_light AS Light firmware_ota AS "Firmware OTA" ota_new_version AS "Reported OTA version" ams_new_version AS "Reported AMS version"
+</query>
+          <earliest>$period.earliest$</earliest>
+          <latest>$period.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</form>

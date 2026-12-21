@@ -1,0 +1,5 @@
+<nav search_view="search">
+  <view name="bambu_printer_overview" default='true' />
+  <view name="bambu_print_history" />
+  <view name="search" />
+</nav>
