@@ -1,0 +1,6 @@
+**
+!src/
+!src/*.cs
+!src/*.csproj
+!src/packages.lock.json
+!Dockerfile

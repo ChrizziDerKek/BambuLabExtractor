@@ -1,0 +1,6 @@
+BambuLabExtractor uses PVC {{ include "bambulab-extractor.claim" . }} and Secret {{ .Values.existingSecret }}.
+The daily budget is {{ .Values.budget.dailyMB }} MB ({{ .Values.budget.dayZone }}).
+
+kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "bambulab-extractor.fullname" . }}
+kubectl -n {{ .Release.Namespace }} logs -f deployment/{{ include "bambulab-extractor.fullname" . }} -c collector
+kubectl -n {{ .Release.Namespace }} exec deployment/{{ include "bambulab-extractor.fullname" . }} -c collector -- dotnet BambuLabExtractor.dll budget

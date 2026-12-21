@@ -1,0 +1,39 @@
+# Use an image already installed on the K3s node. Switch to IfNotPresent for a registry.
+image:
+  repository: bambulab-extractor
+  tag: "" # Leave empty to use the chart appVersion.
+  pullPolicy: Never
+imagePullSecrets: []
+
+# This Secret must exist in the release namespace.
+# It must contain the keys cloud.token and hec.token.
+existingSecret: bambu-tokens
+
+splunk:
+  hecUrl: "https://splunk:8088/services/collector/event"
+  index: bambulab_data
+
+budget:
+  dailyMB: 250
+  # Set this to match the Splunk license day before initializing the database.
+  dayZone: UTC
+
+bambu:
+  printer: "" # Leave empty for all linked printers or specify a bbl alias.
+  includeNames: false
+  requestSnapshot: false
+
+persistence:
+  # An existing claim takes the place of the claim the chart would create.
+  existingClaim: ""
+  size: 1Gi
+  storageClassName: "" # Leave empty for the cluster default or use "-" for no StorageClass.
+  keepOnUninstall: true
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi

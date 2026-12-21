@@ -1,0 +1,14 @@
+.git/
+.DS_Store
+*.swp
+*.bak
+*.tmp
+*.tgz
+*.token
+*.key
+*.pem
+.env*
+.bambu/
+secrets/
+values.local*.yaml
+values.local*.yml

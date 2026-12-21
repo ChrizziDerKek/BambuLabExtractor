@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image", "existingSecret", "splunk", "budget", "bambu", "persistence", "resources"],
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "tag", "pullPolicy"],
+      "properties": {
+        "repository": { "type": "string", "pattern": "^[^\\s@]+$" },
+        "tag": { "type": "string", "pattern": "^([a-zA-Z0-9_][a-zA-Z0-9._-]{0,127})?$" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": { "name": { "$ref": "#/definitions/resourceName" } }
+      }
+    },
+    "existingSecret": { "$ref": "#/definitions/resourceName" },
+    "splunk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hecUrl", "index"],
+      "properties": {
+        "hecUrl": {
+          "type": "string",
+          "pattern": "^https://(\\[[0-9A-Fa-f:.]+\\]|[a-zA-Z0-9.-]+)(:[0-9]{1,5})?(/[^\\s?#@]*)?/services/collector/event$"
+        },
+        "index": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,62}$" }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dailyMB", "dayZone"],
+      "properties": {
+        "dailyMB": { "type": "integer", "minimum": 1, "maximum": 300 },
+        "dayZone": { "type": "string", "pattern": "^\\S(.*\\S)?$" }
+      }
+    },
+    "bambu": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["printer", "includeNames", "requestSnapshot"],
+      "properties": {
+        "printer": { "type": "string", "pattern": "^([A-Za-z0-9_-]{4,64})?$" },
+        "includeNames": { "type": "boolean" },
+        "requestSnapshot": { "type": "boolean" }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["existingClaim", "size", "storageClassName", "keepOnUninstall"],
+      "properties": {
+        "existingClaim": {
+          "anyOf": [{ "enum": [""] }, { "$ref": "#/definitions/resourceName" }]
+        },
+        "size": { "type": "string", "pattern": "^[1-9][0-9]*(\\.[0-9]+)?([KMGTPE]i?|k)?$" },
+        "storageClassName": {
+          "anyOf": [{ "enum": ["", "-"] }, { "$ref": "#/definitions/resourceName" }]
+        },
+        "keepOnUninstall": { "type": "boolean" }
+      }
+    },
+    "resources": { "type": "object" }
+  },
+  "definitions": {
+    "resourceName": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+    }
+  }
+}

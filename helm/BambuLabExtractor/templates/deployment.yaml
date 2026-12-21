@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "bambulab-extractor.fullname" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "bambulab-extractor.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "bambulab-extractor.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bambulab-extractor.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: init-budget
+          {{- include "bambulab-extractor.container" . | nindent 10 }}
+          workingDir: /app
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              database="$BAMBU_DATA_DIR/budget.sqlite3"
+              marker="$BAMBU_DATA_DIR/.budget-initialized"
+              if [ -e "$database" ]; then
+                dotnet BambuLabExtractor.dll budget
+              elif [ -e "$marker" ]; then
+                echo "The budget database is missing from an already initialized volume. Check the storage volume." >&2
+                exit 1
+              else
+                dotnet BambuLabExtractor.dll init
+              fi
+              touch "$marker"
+          env:
+            {{- include "bambulab-extractor.env" . | nindent 12 }}
+          volumeMounts:
+            {{- include "bambulab-extractor.mounts" . | nindent 12 }}
+      containers:
+        - name: collector
+          {{- include "bambulab-extractor.container" . | nindent 10 }}
+          args: ["collect"]
+          env:
+            {{- include "bambulab-extractor.env" . | nindent 12 }}
+            - name: BAMBU_TOKEN_FILE
+              value: /run/bambu/cloud.token
+            - name: SPLUNK_HEC_TOKEN_FILE
+              value: /run/bambu/hec.token
+            - name: SPLUNK_HEC_URL
+              value: {{ .Values.splunk.hecUrl | quote }}
+            - name: BAMBU_INDEX
+              value: {{ .Values.splunk.index | quote }}
+            - name: BAMBU_PRINTER
+              value: {{ .Values.bambu.printer | quote }}
+            - name: BAMBU_INCLUDE_NAMES
+              value: {{ .Values.bambu.includeNames | quote }}
+            - name: BAMBU_SNAPSHOT
+              value: {{ .Values.bambu.requestSnapshot | quote }}
+          volumeMounts:
+            {{- include "bambulab-extractor.mounts" . | nindent 12 }}
+            - name: tokens
+              mountPath: /run/bambu
+              readOnly: true
+      volumes:
+        - name: budget
+          persistentVolumeClaim:
+            claimName: {{ include "bambulab-extractor.claim" . | quote }}
+        - name: tokens
+          secret:
+            secretName: {{ .Values.existingSecret | quote }}
+            defaultMode: 288 # 0440
+            items:
+              - key: cloud.token
+                path: cloud.token
+              - key: hec.token
+                path: hec.token
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
