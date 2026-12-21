@@ -29,13 +29,21 @@ class PrintObservation(DateTimeOffset start, string firstState, bool startObserv
 
     public void Observe(Fields telemetry)
     {
-        if (telemetry.TryGetValue("layer", out object? layer) && layer is double current && current > 0)
+        if (telemetry.TryGetValue("layers", out object? layers) && layers is double total && total > 0)
+        {
+            measurements["total_layers"] = total;
+            // The total may arrive after an invalid layer number in a partial report.
+            if (measurements.GetValueOrDefault("first_layer") is double first && first > total)
+                measurements.Remove("first_layer");
+            if (measurements.GetValueOrDefault("last_layer") is double last && last > total)
+                measurements.Remove("last_layer");
+        }
+        if (telemetry.TryGetValue("layer", out object? layer) && layer is double current && current > 0
+            && (measurements.GetValueOrDefault("total_layers") is not double known || current <= known))
         {
             measurements.TryAdd("first_layer", current);
             measurements["last_layer"] = current;
         }
-        if (telemetry.TryGetValue("layers", out object? layers) && layers is double total && total > 0)
-            measurements["total_layers"] = total;
         if (telemetry.TryGetValue("progress_pct", out object? progress))
             measurements.TryAdd("first_progress_pct", progress);
     }

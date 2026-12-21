@@ -9,8 +9,8 @@ Run the Bash examples from the project directory containing the Dockerfile. They
 On a single K3s node with Docker, you can import the image locally.
 
 ```bash
-docker build -t bambulab-extractor:0.2.1 .
-docker image save bambulab-extractor:0.2.1 | sudo k3s ctr images import -
+docker build -t bambulab-extractor:0.2.2 .
+docker image save bambulab-extractor:0.2.2 | sudo k3s ctr images import -
 ```
 
 With the default `image.pullPolicy=Never`, the image must be available on every eligible node. To use a registry, build and push the image to your own repository. Add `--set-string image.repository=registry.example.org/team/bambulab-extractor --set image.pullPolicy=IfNotPresent` to the installation command. If needed, use `--set 'imagePullSecrets[0].name=regcred'` to reference an existing registry Secret. Give each new build a new tag and set `image.tag`. If you leave the tag empty, the chart uses its `appVersion`.
@@ -44,7 +44,7 @@ Only the collector mounts the two keys. Helm values contain only the Secret name
 
 **Reuse an existing budget** — If the previous manifests are already running, stop the old collector first. Add `--set-string persistence.existingClaim=bambu-budget` to the Helm command below and keep the original time zone so the new pod uses the same counter. First verify that the claim is in the correct namespace and contains the database.
 
-Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.2.1.tgz`.
+Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.2.2.tgz`.
 
 ```bash
 helm upgrade --install bambulab-extractor ./helm/BambuLabExtractor \

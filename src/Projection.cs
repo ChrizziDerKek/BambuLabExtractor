@@ -194,6 +194,9 @@ class Projection(Settings cfg, string host)
         telemetry.Copy(p.Get("3D"), "total_layer_num", "layers");
         telemetry.Copy(p, "layer_num", "layer");
         telemetry.Copy(p, "total_layer_num", "layers");
+        // A new job can briefly report the previous job's layer number.
+        if (telemetry.GetValueOrDefault("layer") is double layer && telemetry.GetValueOrDefault("layers") is double layers && layers > 0 && layer > layers)
+            telemetry.Remove("layer");
         telemetry.Copy(p, "stg_cur", "stage", -1);
         telemetry.Copy(p, "spd_mag", "speed_pct");
         telemetry.Copy(p, "spd_lvl", "speed_level");
