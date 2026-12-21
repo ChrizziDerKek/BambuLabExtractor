@@ -1,0 +1,10 @@
+.dashboard-row .input.input-link{
+    display: inline;
+    margin: 0px;
+}
+.dashboard-row .input.input-link label{
+    display: none;
+}
+.dashboard-view-controls{
+    display: none;
+}

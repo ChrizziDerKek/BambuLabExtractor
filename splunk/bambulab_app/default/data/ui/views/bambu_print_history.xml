@@ -1,4 +1,4 @@
-<form version="1.1" theme="dark">
+<form version="1.1" theme="light" stylesheet="hide_edit.css">
   <label>Print History and Usage</label>
   <description>Observed finished/failed jobs, durations and pauses, HMS alert changes, and actual Splunk license usage for the entire bambulab_data index. Jobs interrupted by disconnects may be missing or partial.</description>
   <fieldset submitButton="false">
