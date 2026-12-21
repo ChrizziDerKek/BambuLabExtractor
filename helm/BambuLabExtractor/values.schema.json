@@ -23,6 +23,10 @@
         "properties": { "name": { "$ref": "#/definitions/resourceName" } }
       }
     },
+    "nodeSelector": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
     "existingSecret": { "$ref": "#/definitions/resourceName" },
     "splunk": {
       "type": "object",

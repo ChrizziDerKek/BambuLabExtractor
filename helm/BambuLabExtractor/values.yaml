@@ -4,6 +4,7 @@ image:
   tag: "" # Leave empty to use the chart appVersion.
   pullPolicy: Never
 imagePullSecrets: []
+nodeSelector: {}
 
 # This Secret must exist in the release namespace.
 # It must contain the keys cloud.token and hec.token.
