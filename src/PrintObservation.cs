@@ -4,6 +4,9 @@ namespace BambuLabExtractor;
 // An MQTT session can start in the middle of a print. Only count what this connection saw.
 class PrintObservation(DateTimeOffset start, string firstState, bool startObserved)
 {
+    public string Id { get; } = Guid.NewGuid().ToString("N");
+    public FilamentObservation Filament { get; } = new();
+
     private DateTimeOffset? pauseStart;
     private TimeSpan paused;
     private int pauseCount;
@@ -55,6 +58,7 @@ class PrintObservation(DateTimeOffset start, string firstState, bool startObserv
             ["outcome"] = outcome,
             ["observed_s"] = Math.Max(0, (long)(time - start).TotalSeconds),
             ["observed_from"] = start.ToUnixTimeSeconds(),
+            ["observed_from_ms"] = start.ToUnixTimeMilliseconds(),
             ["first_state"] = firstState,
             ["start_observed"] = startObserved,
             ["pause_count"] = pauseCount,
@@ -62,6 +66,7 @@ class PrintObservation(DateTimeOffset start, string firstState, bool startObserv
         };
         if (name is { Length: > 0 })
             job["name"] = name;
+        Filament.Summarize(job);
         return job;
     }
 }

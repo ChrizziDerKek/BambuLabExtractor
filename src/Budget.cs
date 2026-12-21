@@ -113,7 +113,7 @@ class Budget : IDisposable
 
 record Report(string Kind, byte[] Payload)
 {
-    public bool Priority => Kind is "error" or "status" or "job";
+    public bool Priority => Kind is "error" or "status" or "job" or "filament";
     public int Charge => checked(Payload.Length + 128);
 
     public static Report Make(string index, string host, string kind, DateTimeOffset time, object values) => new(kind, JsonSerializer.SerializeToUtf8Bytes(new

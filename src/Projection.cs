@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Fields = System.Collections.Generic.Dictionary<string, object>;
 namespace BambuLabExtractor;
@@ -72,10 +73,12 @@ class Projection(Settings cfg, string host)
         if (statusReport)
             deviceInfo.ApplyPrint(p);
         deviceInfo.ApplyModules(root.Get("info"));
-        if (deviceInfo.Sample(time) is Fields hardware)
-            Add("device", hardware);
         if (!statusReport)
+        {
+            if (deviceInfo.Sample(time) is Fields moduleInfo)
+                Add("device", moduleInfo);
             return result;
+        }
         string? next = p.Text("gcode_state");
         bool changed = next is { Length: > 0 and <= 24 } && state != next && Regex.IsMatch(next, "^[A-Z_0-9]+$");
         if (changed && Active(next) && !Active(state) && state != null)
@@ -85,6 +88,10 @@ class Projection(Settings cfg, string host)
             telemetry.Remove("layers");
             telemetry.Remove("progress_pct");
             telemetry.Remove("remaining_min");
+            telemetry.Remove("tray_now_raw");
+            telemetry.Remove("tray_previous_raw");
+            telemetry.Remove("tray_target_raw");
+            telemetry.Remove("ams_status_raw");
             taskName = null;
         }
         UpdateSensors(p);
@@ -104,28 +111,39 @@ class Projection(Settings cfg, string host)
                 status["previous"] = prev;
             if (taskName is { Length: > 0 })
                 status["name"] = taskName;
-            Add("status", status);
             if (Active(state))
             {
                 bool sawStart = prev is ("IDLE" or "FINISH" or "FAILED") && state != "PAUSE";
                 observation ??= new(time, state!, sawStart);
                 cooldownUntil = null;
             }
+            Add("status", status);
             observation?.OnState(state!, time);
-            if (!Active(state))
-            {
-                if (state is ("FINISH" or "FAILED") && observation != null)
-                {
-                    observation.Observe(telemetry);
-                    Add("job", observation.Complete(state, time, taskName));
-                    cooldownUntil = time.AddMinutes(5);
-                }
-                observation = null;
-                if (state == "IDLE")
-                    taskName = null;
-            }
+            if (state is ("FINISH" or "FAILED") && observation != null)
+                cooldownUntil = time.AddMinutes(5);
+            if (state == "IDLE")
+                taskName = null;
         }
-        observation?.Observe(telemetry);
+        JsonElement ams = p.Get("ams");
+        foreach (JsonElement unit in ams.Get("ams").Items())
+        {
+            if (unit.Number("id") is not long id || id is < 0 or > 255)
+                continue;
+            if (!units.TryGetValue((int)id, out AmsUnit? u))
+            {
+                u = new((int)id);
+                units.Add((int)id, u);
+            }
+            u.Apply(unit);
+        }
+        if (deviceInfo.Sample(time) is Fields hardware)
+            Add("device", hardware);
+        if (observation != null)
+        {
+            observation.Observe(telemetry);
+            if (Active(state) || state is "FINISH" or "FAILED")
+                observation.Filament.Observe(p, telemetry, units, change => Add("filament", change));
+        }
         // HMS is a snapshot array. An empty array explicitly clears the current codes.
         string[] previousHms = hms;
         bool firstHms = !hmsKnown && p.Get("hms").ValueKind == JsonValueKind.Array;
@@ -161,24 +179,27 @@ class Projection(Settings cfg, string host)
             Add("telemetry", telemetry);
             sampled = time;
         }
-        JsonElement ams = p.Get("ams");
-        foreach (JsonElement unit in ams.Get("ams").Items())
-        {
-            if (unit.Number("id") is not long id || id is < 0 or > 255)
-                continue;
-            if (!units.TryGetValue((int)id, out AmsUnit? u))
-            {
-                u = new((int)id);
-                units.Add((int)id, u);
-            }
-            u.Apply(unit);
-        }
         foreach (AmsUnit u in units.Values)
             if (u.Sample(time) is Fields fields)
                 Add("ams", fields);
+        if (!Active(state) && observation != null)
+        {
+            if (state is "FINISH" or "FAILED")
+                Add("job", observation.Complete(state, time, taskName));
+            observation = null;
+        }
         return result;
 
-        void Add(string kind, object data) => result.Add(Report.Make(cfg.Index, host, kind, time, data));
+        void Add(string kind, object data)
+        {
+            if (observation != null)
+            {
+                JsonObject jobData = JsonSerializer.SerializeToNode(data)!.AsObject();
+                jobData["job_id"] = observation.Id;
+                data = jobData;
+            }
+            result.Add(Report.Make(cfg.Index, host, kind, time, data));
+        }
     }
 
     private static bool Active(string? s) => s is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING" or "INIT";
@@ -204,7 +225,10 @@ class Projection(Settings cfg, string host)
         telemetry.Copy(p, "big_fan1_speed", "fan_aux_raw");
         telemetry.Copy(p, "big_fan2_speed", "fan_exhaust_raw");
         telemetry.Copy(p, "heatbreak_fan_speed", "fan_heatbreak_raw");
-        telemetry.Copy(p.Get("ams"), "tray_now", "tray_now_raw");
+        telemetry.Copy(p.Get("ams"), "tray_now", "tray_now_raw", 0, 255);
+        telemetry.Copy(p.Get("ams"), "tray_pre", "tray_previous_raw", 0, 255);
+        telemetry.Copy(p.Get("ams"), "tray_tar", "tray_target_raw", 0, 255);
+        telemetry.Copy(p, "ams_status", "ams_status_raw", 0, uint.MaxValue);
         telemetry.Copy(p, "bed_temper", "bed_c", 0, 200);
         telemetry.Copy(p, "bed_target_temper", "bed_target_c", 0, 200);
         telemetry.Copy(p, "chamber_temper", "chamber_c", 0, 200);
@@ -214,10 +238,19 @@ class Projection(Settings cfg, string host)
         telemetry.Packed(d.Get("ctc").Get("info").Number("temp"), "chamber");
         foreach (JsonElement tool in ex.Get("info").Items())
         {
-            if (tool.Number("id") == 0)
-                telemetry.Packed(tool.Number("temp"), "right");
-            if (tool.Number("id") == 1)
-                telemetry.Packed(tool.Number("temp"), "left");
+            string? toolSide = tool.Number("id") switch
+            {
+                0 => "right",
+                1 => "left",
+                _ => null
+            };
+            if (toolSide == null)
+                continue;
+            telemetry.Packed(tool.Number("temp"), toolSide);
+            telemetry.Copy(tool, "snow", toolSide + "_slot_word_raw", 0, 65535);
+            telemetry.Copy(tool, "hnow", toolSide + "_hotend_raw", 0, 65535);
+            telemetry.Copy(tool, "star", toolSide + "_target_slot_word_raw", 0, 65535);
+            telemetry.Copy(tool, "htar", toolSide + "_target_hotend_raw", 0, 65535);
         }
         if (ex.Number("state") is long flags)
         {
@@ -287,6 +320,14 @@ class AmsUnit(int id)
             data.Copy(tray, "drying_temp", key + "drying_temp_raw");
             data.Copy(tray, "drying_time", key + "drying_time_raw");
         }
+    }
+
+    public void CopySlot(Fields target, int slot, string prefix)
+    {
+        string[] fields = ["material", "rgba", "sub_brand"];
+        foreach (string field in fields)
+            if (data.TryGetValue($"slot{slot}_{field}", out object? value))
+                target[prefix + "_" + field] = value;
     }
 
     private bool Different(string key, string? next) => next != null && data.GetValueOrDefault(key) is string previous && previous != next;

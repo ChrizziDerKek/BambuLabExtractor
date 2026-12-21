@@ -2,18 +2,30 @@
 
 The collector reads printer status reports from Bambu Cloud and sends selected events to Splunk HEC. The pod needs outbound access to Bambu over HTTPS and MQTT/TLS (TCP ports 443 and 8883) and to the HEC endpoint. It needs no inbound port or direct route to the printer.
 
-Run the Bash examples from the project directory containing the Dockerfile. They use the `data-stack` namespace and the `bambulab-extractor` release. Check your active Kubernetes context first. The Splunk index must already exist, and the HEC token must allow writes to it. By default, the image must trust the certificate used by the HTTPS endpoint.
+Run the Bash examples from the project directory containing the Dockerfile. They use the `default` namespace and the `bambulab-extractor` release. Check your active Kubernetes context first. The Splunk index must already exist, and the HEC token must allow writes to it. By default, the image must trust the certificate used by the HTTPS endpoint.
 
-## 1. Prepare the image
+## Fast path — local K3s build and deployment
+
+From your deployment directory, clone or update the repository in a source subdirectory. Copy `source/examples/values.k3s.yaml` to `values.local.yaml`, edit the HEC URL and place the two tokens in a private `secrets/` directory. Run:
+
+```bash
+bash source/scripts/deploy-k3s.sh
+```
+
+The helper builds and imports the image on the current node, selects that node using its hostname label, assigns a new image tag and runs Helm. It uses namespace `default` unless a second argument supplies another namespace. It reuses an existing Secret and keeps the existing PVC and time zone. Use `BAMBU_K3S_NODE` if the OS hostname differs from the Kubernetes node name. Run on the selected node with access to Docker, K3s, kubectl and Helm. For a different existing Secret or release name, set `BAMBU_SECRET` or `BAMBU_RELEASE` explicitly. The helper is meant for local images; use the manual commands below for registry-based deployments.
+
+Run upgrades between prints. Use a copy of your existing values when upgrading, especially if it specifies a persistent volume claim or a different budget time zone. The helper does not rotate existing credentials.
+
+## 1. Prepare the image manually
 
 On a single K3s node with Docker, you can import the image locally.
 
 ```bash
-docker build -t bambulab-extractor:0.2.2 .
-docker image save bambulab-extractor:0.2.2 | sudo k3s ctr images import -
+docker build -t bambulab-extractor:0.3.0 .
+docker image save bambulab-extractor:0.3.0 | sudo k3s ctr images import -
 ```
 
-With the default `image.pullPolicy=Never`, the image must be available on every eligible node. To use a registry, build and push the image to your own repository. Add `--set-string image.repository=registry.example.org/team/bambulab-extractor --set image.pullPolicy=IfNotPresent` to the installation command. If needed, use `--set 'imagePullSecrets[0].name=regcred'` to reference an existing registry Secret. Give each new build a new tag and set `image.tag`. If you leave the tag empty, the chart uses its `appVersion`.
+With the default `image.pullPolicy=Never`, the image must be available on every eligible node. To use a registry, build and push the image to your own repository. Add `--set-string image.repository=registry.example.org/team/bambulab-extractor --set image.pullPolicy=IfNotPresent` to the installation command. If needed, use `--set 'imagePullSecrets[0].name=regcred'` to reference an existing registry Secret. Give each new build a new tag and set `image.tag`. If you leave the tag empty, the chart uses its `appVersion`. For a multi-node local-image installation, use `nodeSelector.kubernetes.io/hostname` in your local values to pin the pod to the node with the imported image, or import the image on each eligible node.
 
 ## 2. Store the Bambu session and HEC token
 
@@ -29,26 +41,26 @@ printf '%s' "$hec_token" > .bambu/hec.token
 unset hec_token
 ```
 
-If the namespace is missing, create it with `kubectl create namespace data-stack`. The Secret must be in the same namespace as the release. If you already have a suitable Secret, skip this step and set `existingSecret` to its name.
+If the namespace is missing, create it with `kubectl create namespace default`. The Secret must be in the same namespace as the release. If you already have a suitable Secret, skip this step and set `existingSecret` to its name.
 
 ```bash
-kubectl -n data-stack create secret generic bambu-tokens \
+kubectl -n default create secret generic bambu-tokens \
   --from-file=cloud.token=.bambu/cloud.token \
   --from-file=hec.token=.bambu/hec.token \
   --dry-run=client -o yaml | kubectl apply --server-side -f -
 ```
 
-Only the collector mounts the two keys. Helm values contain only the Secret name. To renew a session, sign in again and repeat the command that applies the Secret. Then restart the collector with `kubectl -n data-stack rollout restart deployment/bambulab-extractor`.
+Only the collector mounts the two keys. Helm values contain only the Secret name. To renew a session, sign in again and repeat the command that applies the Secret. Then restart the collector with `kubectl -n default rollout restart deployment/bambulab-extractor`.
 
 ## 3. Install or upgrade
 
 **Reuse an existing budget** — If the previous manifests are already running, stop the old collector first. Add `--set-string persistence.existingClaim=bambu-budget` to the Helm command below and keep the original time zone so the new pod uses the same counter. First verify that the claim is in the correct namespace and contains the database.
 
-Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.2.2.tgz`.
+Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.3.0.tgz`.
 
 ```bash
 helm upgrade --install bambulab-extractor ./helm/BambuLabExtractor \
-  --namespace data-stack \
+  --namespace default \
   --set-string splunk.hecUrl=https://splunk.example.org:8088/services/collector/event \
   --set-string budget.dayZone=UTC \
   --wait --timeout 3m
@@ -66,6 +78,7 @@ Supply your custom values on each upgrade or keep them in a local file and use `
 | `bambu.printer` | empty | All linked printers or a single alias shown at sign-in, such as `bbl-0123456789ab`. |
 | `bambu.includeNames` | `false` | Include print job names in status and job events. |
 | `bambu.requestSnapshot` | `false` | Request a status report when the collector connects. |
+| `nodeSelector` | `{}` | Optional node labels used to schedule the pod. For a locally imported image, select the node that holds it. |
 | `existingSecret` | `bambu-tokens` | Name of the Secret containing `cloud.token` and `hec.token`. |
 | `persistence.existingClaim` | empty | If set, the chart uses the existing claim and skips claim creation. |
 | `persistence.size` | `1Gi` | Size of the new ReadWriteOnce volume for SQLite. |
@@ -75,9 +88,9 @@ Supply your custom values on each upgrade or keep them in a local file and use `
 ## 4. Check the deployment
 
 ```bash
-kubectl -n data-stack logs deployment/bambulab-extractor -c init-budget
-kubectl -n data-stack logs deployment/bambulab-extractor -c collector --tail=50
-kubectl -n data-stack exec deployment/bambulab-extractor -c collector -- dotnet BambuLabExtractor.dll budget
+kubectl -n default logs deployment/bambulab-extractor -c init-budget
+kubectl -n default logs deployment/bambulab-extractor -c collector --tail=50
+kubectl -n default exec deployment/bambulab-extractor -c collector -- dotnet BambuLabExtractor.dll budget
 ```
 
 The deployment uses one replica and the `Recreate` strategy. An init container creates the database on an empty volume and checks the existing database on subsequent starts. The init container stops if the marker file is present but the database is missing, or if the time zone differs. In that case, check the volume mount and backup. A new volume starts with an empty counter.
@@ -101,7 +114,7 @@ The test uses `SPLUNK_HEC_TOKEN_FILE` or `SPLUNK_HEC_TOKEN` if configured. Other
 To test from an existing deployment with its own HEC Secret and budget, run the following command.
 
 ```bash
-kubectl -n data-stack exec deployment/bambulab-extractor -c collector -- dotnet BambuLabExtractor.dll hec-test
+kubectl -n default exec deployment/bambulab-extractor -c collector -- dotnet BambuLabExtractor.dll hec-test
 ```
 
 After starting `collect`, check the event counts for the default index in Splunk.
@@ -121,3 +134,6 @@ index=bambulab_data source="bambu-cloud" earliest=-30m
 - `bambu:device` combines reported nozzle properties by numeric ID, plate material, queue state, camera feature flags, lighting, update state and recognized module versions. It includes no camera stream or credentials. Changed data is sampled at most once per minute with a 15-minute refresh when reports arrive.
 - `bambu:ams` includes the slot material, color, remaining percentage and optional sub-brand, weight, length and drying settings. Fields ending in `_raw` preserve device values without assuming units. Spool metadata and rounded percentages cannot establish gram consumption.
 - `explore` writes local HEC envelopes to `events.ndjson`. `fields.json` contains field paths, types and counts. Use `replay` only with MQTT messages or a private capture. Keep any `private.ndjson` file local because it can contain credentials.
+
+- `bambu:filament` records reported source, active nozzle and per-extruder assignment changes immediately, independently of telemetry sampling. Initial values are marked separately. `source_switched` means the reported selected AMS source differs from the previous non-empty source, including across an unload during that observation. Assignment changes retain the raw firmware words and are not counted as confirmed physical filament changes.
+- Every observed print has a separate `job_id` on its related events. Legacy data without an ID remains available in the job detail dashboard through a printer/time-window fallback. The Dashboards are included in `splunk/bambulab_app/`.
