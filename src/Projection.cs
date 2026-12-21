@@ -57,6 +57,8 @@ class Projection(Settings cfg, string host)
     private readonly DeviceInfo deviceInfo = new();
     private DateTimeOffset? sampled;
     private PrintObservation? observation;
+    private DateTimeOffset? observationLastSeen;
+    private string? publishedJobName;
     private DateTimeOffset? cooldownUntil;
     private string? state;
     private string? taskName;
@@ -97,6 +99,7 @@ class Projection(Settings cfg, string host)
         UpdateSensors(p);
         if (cfg.IncludeNames && p.Text("subtask_name") is string name)
             taskName = name[..Math.Min(name.Length, 120)];
+        bool startedObservation = false;
         if (changed)
         {
             string? prev = state;
@@ -114,15 +117,17 @@ class Projection(Settings cfg, string host)
             if (Active(state))
             {
                 bool sawStart = prev is ("IDLE" or "FINISH" or "FAILED") && state != "PAUSE";
-                observation ??= new(time, state!, sawStart);
+                if (observation == null)
+                {
+                    observation = new(time, state!, sawStart);
+                    startedObservation = true;
+                }
                 cooldownUntil = null;
             }
             Add("status", status);
             observation?.OnState(state!, time);
             if (state is ("FINISH" or "FAILED") && observation != null)
                 cooldownUntil = time.AddMinutes(5);
-            if (state == "IDLE")
-                taskName = null;
         }
         JsonElement ams = p.Get("ams");
         foreach (JsonElement unit in ams.Get("ams").Items())
@@ -140,7 +145,19 @@ class Projection(Settings cfg, string host)
             Add("device", hardware);
         if (observation != null)
         {
+            observationLastSeen = time;
             observation.Observe(telemetry);
+            if (startedObservation)
+            {
+                Add("job", observation.Snapshot("start", state!, time, taskName));
+                publishedJobName = taskName;
+            }
+            else if (Active(state) && taskName is { Length: > 0 } && taskName != publishedJobName)
+            {
+                // Some firmware reports the name only after the initial state change.
+                Add("job", observation.Snapshot("update", state!, time, taskName));
+                publishedJobName = taskName;
+            }
             if (Active(state) || state is "FINISH" or "FAILED")
                 observation.Filament.Observe(p, telemetry, units, change => Add("filament", change));
         }
@@ -185,9 +202,14 @@ class Projection(Settings cfg, string host)
         if (!Active(state) && observation != null)
         {
             if (state is "FINISH" or "FAILED")
-                Add("job", observation.Complete(state, time, taskName));
+                Add("job", observation.Snapshot("end", state, time, taskName));
+            else
+                Add("job", observation.Snapshot("interrupted", "INTERRUPTED", time, taskName, "state_ended_without_result"));
             observation = null;
+            observationLastSeen = null;
         }
+        if (state == "IDLE")
+            taskName = null;
         return result;
 
         void Add(string kind, object data)
@@ -200,6 +222,16 @@ class Projection(Settings cfg, string host)
             }
             result.Add(Report.Make(cfg.Index, host, kind, time, data));
         }
+    }
+
+    public Report? Interrupt()
+    {
+        if (observation == null || observationLastSeen is not DateTimeOffset last)
+            return null;
+        Fields data = observation.Snapshot("interrupted", "INTERRUPTED", last, taskName, "mqtt_reconnect");
+        observation = null;
+        observationLastSeen = null;
+        return Report.Make(cfg.Index, host, "job", last, data);
     }
 
     private static bool Active(string? s) => s is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING" or "INIT";

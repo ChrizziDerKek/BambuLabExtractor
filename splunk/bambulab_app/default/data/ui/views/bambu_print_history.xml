@@ -25,10 +25,13 @@
   <row>
     <panel>
       <single>
-        <title>Observed jobs</title>
+        <title>Completed observations</title>
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| where (isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED")
+| eval completion_key=coalesce(job_id,"legacy:".printf("%.3f",_time))
+| dedup host completion_key
 | stats count AS Jobs
 </query>
           <earliest>$period.earliest$</earliest>
@@ -45,6 +48,9 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| where (isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED")
+| eval completion_key=coalesce(job_id,"legacy:".printf("%.3f",_time))
+| dedup host completion_key
 | stats count(eval(outcome="FINISH")) AS Finished
 </query>
           <earliest>$period.earliest$</earliest>
@@ -61,6 +67,9 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| where (isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED")
+| eval completion_key=coalesce(job_id,"legacy:".printf("%.3f",_time))
+| dedup host completion_key
 | stats count(eval(outcome="FAILED")) AS Failed
 </query>
           <earliest>$period.earliest$</earliest>
@@ -77,6 +86,9 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| where (isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED")
+| eval completion_key=coalesce(job_id,"legacy:".printf("%.3f",_time))
+| dedup host completion_key
 | stats count(eval(outcome="FINISH")) AS finished count AS observed
 | eval rate=if(observed&gt;0,round(100*finished/observed,1),null())
 | table rate
@@ -97,6 +109,9 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" sourcetype="bambu:job" host=$printer|s$
+| where (isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED")
+| eval completion_key=coalesce(job_id,"legacy:".printf("%.3f",_time))
+| dedup host completion_key
 | eval start_epoch=coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)), end_epoch=_time
 | where isnotnull(start_epoch) AND start_epoch&lt;=end_epoch
 | eval job_key=coalesce(job_id,"legacy"), window_start=floor(start_epoch), window_end=ceil(end_epoch)+1
@@ -125,6 +140,9 @@ index=bambulab_data source="bambu-cloud" sourcetype="bambu:job" host=$printer|s$
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| where (isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED")
+| eval completion_key=coalesce(job_id,"legacy:".printf("%.3f",_time))
+| dedup host completion_key
 | timechart span=1d count by outcome limit=0 usenull=f useother=f
 </query>
           <earliest>$period.earliest$</earliest>
@@ -148,6 +166,9 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
+| where (isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED")
+| eval completion_key=coalesce(job_id,"legacy:".printf("%.3f",_time))
+| dedup host completion_key
 | eval print_hours=observed_s/3600, pause_hours=observed_pause_ms/3600000, active_hours=max(print_hours-pause_hours,0)
 | timechart span=1d sum(active_hours) AS "Observed non-paused hours" sum(pause_hours) AS "Paused hours"
 </query>

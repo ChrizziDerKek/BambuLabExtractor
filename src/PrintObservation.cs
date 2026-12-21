@@ -51,19 +51,25 @@ class PrintObservation(DateTimeOffset start, string firstState, bool startObserv
             measurements.TryAdd("first_progress_pct", progress);
     }
 
-    public Fields Complete(string outcome, DateTimeOffset time, string? name)
+    public Fields Snapshot(string jobEvent, string state, DateTimeOffset time, string? name, string? reason = null)
     {
         Fields job = new(measurements)
         {
-            ["outcome"] = outcome,
+            ["job_event"] = jobEvent,
+            ["state"] = state,
+            ["job_id"] = Id,
             ["observed_s"] = Math.Max(0, (long)(time - start).TotalSeconds),
             ["observed_from"] = start.ToUnixTimeSeconds(),
             ["observed_from_ms"] = start.ToUnixTimeMilliseconds(),
             ["first_state"] = firstState,
             ["start_observed"] = startObserved,
             ["pause_count"] = pauseCount,
-            ["observed_pause_ms"] = paused.Ticks / TimeSpan.TicksPerMillisecond
+            ["observed_pause_ms"] = (paused + (pauseStart is DateTimeOffset from && time > from ? time - from : TimeSpan.Zero)).Ticks / TimeSpan.TicksPerMillisecond
         };
+        if (jobEvent is "end" or "interrupted")
+            job["outcome"] = state;
+        if (reason != null)
+            job["reason"] = reason;
         if (name is { Length: > 0 })
             job["name"] = name;
         Filament.Summarize(job);

@@ -205,7 +205,7 @@ static async Task Collect(Settings settings, string username, string token, Prin
 }
 
 static void Help() => Console.WriteLine("""
-    BambuLabExtractor 0.3.0   ·   X2D and AMS 2 Pro
+    BambuLabExtractor 0.3.1   ·   X2D and AMS 2 Pro
     demo                      Simulate data volume offline
     explore [minutes] [--raw] Monitor cloud reports and save locally (default 5 min)
     replay <file.ndjson>      Analyze a recording offline

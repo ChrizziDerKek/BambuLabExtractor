@@ -24,7 +24,7 @@ Designed for continuous operation, it works across networks while keeping Bambu 
 - Live printer status, progress, layer counts, remaining time and speed.
 - Separate current and target temperatures for both X2D nozzles, bed and chamber.
 - AMS inventory, material, color, reported remaining percentage, humidity and drying information.
-- Observed print results, elapsed time, pauses and completion history.
+- Live print jobs from the first observed active status, with progress, elapsed time, pauses and completion history.
 - Dedicated reported filament-source changes, active-tool switches and raw extruder assignment transitions, captured before telemetry sampling.
 - Job-level correlation and an interactive Splunk drilldown with a chronological status, HMS, filament and tool timeline.
 - Persistent, configurable daily ingestion budget. Defaults to 250 decimal MB and supports a maximum of 300 MB per day.
@@ -123,9 +123,10 @@ For subsequent updates, update the source checkout and rerun the helper from the
 | Dashboard | Description |
 | --- | --- |
 | **Printer Overview** | Current printer status, tool temperatures, progress, AMS inventory and device health. |
-| **Print Jobs** | A filterable table of observed completed and failed prints. Click a row to open the corresponding technical detail view. |
+| **Print Jobs** | A filterable, automatically refreshed table of running, completed and interrupted observations. Click any row to open its technical details. |
 | **Print Job Details** | Temperatures, layers, progress, fans and AMS readings for the selected observation, plus an event timeline. |
-| **Print History and Usage** | Historical outcomes, duration, pauses, HMS activity and actual licensed ingestion. |
+| **Print History and Usage** | Historical completed-job outcomes, duration, pauses, HMS activity and actual licensed ingestion. |
+| **Filament Overview** | Latest reported AMS inventory, RGB color chips, remaining percentage history and recorded filament selection time. |
 
 The job details timeline distinguishes **reported AMS source changes**, **active tool switches**, **raw per-extruder assignment changes**, and **HMS additions and resolutions**. Older events are supported through a printer and time-window fallback. Their sampled tray changes are marked as inferred and may miss short transitions.
 
@@ -141,10 +142,12 @@ Events are indexed under source `bambu-cloud` and a pseudonymous printer host. T
 | `bambu:device` | Device configuration and firmware information |
 | `bambu:error` | Current HMS and printer error codes, additions and resolutions |
 | `bambu:filament` | Observed tray/source, active tool and per-tool assignment transitions |
-| `bambu:job` | Observed completion/failure summary and job counters |
+| `bambu:job` | Observation start, occasional name update, completion/failure or interruption summary and job counters |
 | `bambu:test` | Single synthetic HEC connectivity check |
 
-A new observation has a random `job_id`. Related events carry that ID until the terminal report, including status, error and filament events. The observation starts afresh after a reconnection. There is no assumption that a partially observed print started when the collector connected.
+A new observation has a random `job_id`. Related events carry that ID until the terminal report, including status, error and filament events. Since collector 0.3.1, the first active status also emits a `bambu:job` event with `job_event=start`; a subsequently reported name may emit `job_event=update`. A terminal FINISH or FAILED status emits `job_event=end` with the same ID and an outcome. These are append-only events; the Print Jobs dashboard consolidates them into one row per observation and reads the latest observed telemetry. It refreshes after 30 seconds; reload a live detail view to see newer data.
+
+A reconnect closes the old observation with `job_event=interrupted` at its last observed timestamp when the next connection delivers a report. An active status ending without a terminal result is also marked interrupted. A new connection starts a fresh observation. Job state is not persisted across process restarts; an open observation with no recent data is labeled accordingly after five minutes, or inferred to be interrupted when a newer observation is seen. This does not imply the physical print failed. There is no assumption that a partially observed print started when the collector connected. Legacy completion-only events and job-ID telemetry remain supported. Historical success rates and filament accounting exclude start, update and interruption events.
 
 Filament events distinguish initial observations, load/unload reports, selection of a different source (including a selection after an unload), active-tool switches and raw assignment changes. Conventional AMS tray numbers are displayed as unit/slot labels when applicable; 254 represents the reported external spool and 255 a missing tray selection in the commonly documented mapping. Per-extruder assignment words are retained as raw evidence because X2D routing needs further real-print validation. Target assignments do not prove a completed filament change. Slot material and color, when present, come from the last observed inventory. Filament consumption in grams cannot be inferred reliably from rounded spool percentages.
 
@@ -188,7 +191,7 @@ Use `dotnet run --project src -- <command>` from the repository root. See `help`
 
 ## Continuous operation and security
 
-- Kubernetes restarts terminated containers. MQTT disconnects trigger reconnect attempts and a new observation. Turning the printer off does not require the collector to stop; it waits for incoming reports. The last seen timestamp is not an online guarantee.
+- Kubernetes restarts terminated containers. MQTT disconnects trigger reconnect attempts and a new observation, with the old observation closed at its last known timestamp on the next received report. A hard process restart cannot guarantee a terminal event. Turning the printer off does not require the collector to stop; it waits for incoming reports. The last seen timestamp is not an online guarantee.
 - If the cloud session expires or is revoked, run `login` again, update the Secret and restart the deployment. Interactive authentication is supported. Automatic token renewal is not implemented.
 - Data missed while disconnected, or events dropped after failed HEC delivery or budget exhaustion, cannot be recovered automatically.
 - Keep cloud and HEC tokens private. Do not commit `.bambu/`, `secrets/`, local values, or raw captures. Client-side password storage is not required.

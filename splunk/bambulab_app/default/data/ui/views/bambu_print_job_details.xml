@@ -1,6 +1,6 @@
 <form version="1.1" theme="light" stylesheet="hide_edit.css" script="bambu_colors.js">
   <label>Print Job Details</label>
-  <description>Technical data for one observed print. The event timeline shows reported filament source changes, printer state and HMS events. The full chronological table at the bottom includes the initial observations, raw extruder assignments and all available event context. Older jobs use sampled inference.</description>
+  <description>Technical data for one print observation. Running jobs can be opened before completion; reload this dashboard to refresh a live observation. The event timeline shows reported source changes, printer state and HMS. The full chronological table includes raw extruder assignments. Older jobs use sampled inference.</description>
   <fieldset submitButton="false">
     <input type="text" token="job_host" depends="$show_job_parameters$" searchWhenChanged="true">
       <label>Printer</label>
@@ -41,13 +41,25 @@
         <title>Selected print</title>
         <search>
           <query>
-index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:job"
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
-| sort 0 - _time
-| head 1
-| eval "Print name"=coalesce(trim(name),"Unnamed print"), Start=strftime(coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)),"%Y-%m-%d %H:%M:%S"), End=strftime(_time,"%Y-%m-%d %H:%M:%S"), Duration=tostring(observed_s,"duration"), "Paused (s)"=round(observed_pause_ms/1000,1), Coverage=if(start_observed="true","Start observed","Partial observation"), "AMS switches"=if(isnull(ams_source_switches),"Unavailable / see timeline",tostring(ams_source_switches)), "Tool switches"=if(isnull(tool_switches),"Unavailable / see timeline",tostring(tool_switches))
-| table host "Print name" outcome Start End Duration "Paused (s)" total_layers Coverage "AMS switches" "Tool switches"
-| rename host AS Printer outcome AS Result total_layers AS Layers
+index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:job" OR (job_id=* (sourcetype="bambu:status" OR sourcetype="bambu:telemetry" OR sourcetype="bambu:filament")))
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND sourcetype="bambu:job" AND isnull(job_id)) OR job_id=$job_key|s$)
+| eval is_job=if(sourcetype="bambu:job",1,0), terminal=if(sourcetype="bambu:job" AND (job_event IN ("end","interrupted") OR (isnull(job_event) AND isnotnull(outcome))),1,0)
+| eval observation_key=coalesce(job_id,"legacy:".printf("%.3f",_time)), declared_start=if(is_job=1,coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)),null()), terminal_epoch=if(terminal=1,_time,null()), terminal_result=if(terminal=1,outcome,null())
+| stats min(declared_start) AS declared_start min(_time) AS first_seen max(_time) AS last_seen max(terminal_epoch) AS terminal_epoch latest(terminal_result) AS terminal_result latest(name) AS print_name latest(state) AS last_state latest(start_observed) AS start_observed latest(eval(if(terminal=1,total_layers,null()))) AS final_layers latest(layers) AS current_layers latest(total_layers) AS declared_layers latest(progress_pct) AS current_progress latest(eval(if(terminal=1,observed_s,null()))) AS final_duration latest(eval(if(terminal=1,pause_count,null()))) AS final_pauses latest(eval(if(terminal=1,observed_pause_ms,null()))) AS final_pause_ms latest(eval(if(terminal=1,ams_source_switches,null()))) AS final_ams latest(eval(if(terminal=1,tool_switches,null()))) AS final_tool dc(eval(if(sourcetype="bambu:status" AND state="PAUSE",_time,null()))) AS observed_pauses count(eval(sourcetype="bambu:filament" AND channel="ams")) AS ams_evidence count(eval(sourcetype="bambu:filament" AND channel="tool")) AS tool_evidence dc(eval(if(sourcetype="bambu:filament" AND action="source_switched",_time,null()))) AS observed_ams dc(eval(if(sourcetype="bambu:filament" AND action="tool_switched",_time,null()))) AS observed_tool by host observation_key
+| eval start_epoch=coalesce(declared_start,first_seen), end_epoch=coalesce(terminal_epoch,last_seen), job_key=if(like(observation_key,"legacy:%"),"legacy",observation_key)
+| where isnotnull(start_epoch) AND start_epoch&lt;=end_epoch
+| eventstats max(start_epoch) AS newest_start by host
+| eval Result=case(isnotnull(terminal_result),terminal_result,last_state IN ("FINISH","FAILED"),last_state." (no summary)",start_epoch&lt;newest_start,"INTERRUPTED (inferred)",now()-last_seen&gt;300,"NO RECENT DATA",last_state IN ("PREPARE","RUNNING","PAUSE","SLICING","INIT"),last_state,true(),"OBSERVING")
+| eval live=if(isnull(terminal_result) AND Result IN ("PREPARE","RUNNING","PAUSE","SLICING","INIT","OBSERVING"),1,0)
+| eval Printer=host, Print=coalesce(trim(print_name),"Unnamed print"), Layers=coalesce(final_layers,current_layers,declared_layers), Progress=if(Result="FINISH","100%",if(isnull(current_progress),"-",tostring(round(current_progress,1))."%")), Duration=tostring(coalesce(final_duration,floor(max(0,end_epoch-start_epoch))),"duration"), Pauses=coalesce(final_pauses,if(job_key!="legacy",observed_pauses,null())), StartObserved=case(start_observed="true","Yes",start_observed="false","No",true(),"Unknown"), AMSSwitches=if(isnotnull(final_ams),tostring(final_ams),if(ams_evidence&gt;0,tostring(observed_ams),"Not tracked")), ToolSwitches=if(isnotnull(final_tool),tostring(final_tool),if(tool_evidence&gt;0,tostring(observed_tool),"Not tracked"))
+| eval Started=strftime(start_epoch,"%Y-%m-%d %H:%M:%S"), LastSeen=strftime(last_seen,"%Y-%m-%d %H:%M:%S"), Finished=if(Result IN ("FINISH","FAILED","FINISH (no summary)","FAILED (no summary)"),strftime(end_epoch,"%Y-%m-%d %H:%M:%S"),"-"), window_start=floor(start_epoch), window_end=if(live=1,"now",tostring(ceil(end_epoch)+1))
+| sort 0 - live - start_epoch - end_epoch
+| eval start_epoch=printf("%.3f",start_epoch), end_epoch=if(live=1,"0",printf("%.3f",end_epoch))
+
+| eval Result=if(tonumber($job_end|s$)&gt;0 AND isnull(terminal_result) AND live=1,"INCOMPLETE",Result)
+| eval "Print name"=Print, Start=Started, "Last seen"=LastSeen, "Paused (s)"=if(isnotnull(final_pause_ms),round(final_pause_ms/1000,1),"-"), Coverage=case(StartObserved="Yes","Start observed",StartObserved="No","Partial observation",true(),"Unknown start"), "AMS switches"=AMSSwitches, "Tool switches"=ToolSwitches
+| eval End=Finished
+| table Printer "Print name" Result Progress Start End "Last seen" Duration "Paused (s)" Layers Coverage "AMS switches" "Tool switches"
 </query>
           <earliest>$window_start$</earliest>
           <latest>$window_end$</latest>
@@ -64,7 +76,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:job
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:status" OR sourcetype="bambu:error" OR sourcetype="bambu:filament" OR sourcetype="bambu:telemetry")
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | sort 0 _time
 | eval is_sample=if(sourcetype="bambu:telemetry",1,0), sampled_tray=if(is_sample=1,tray_now_raw,null()), sampled_selected=if(is_sample=1 AND tray_now_raw!=255,tray_now_raw,null()), sampled_tool=if(is_sample=1 AND active_nozzle IN ("left","right"),active_nozzle,null())
 | streamstats current=f last(sampled_tray) AS prior_tray last(sampled_selected) AS prior_selected last(sampled_tool) AS prior_tool
@@ -99,7 +111,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:st
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:status" OR sourcetype="bambu:error" OR sourcetype="bambu:filament" OR sourcetype="bambu:telemetry")
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | sort 0 _time
 | eval is_sample=if(sourcetype="bambu:telemetry",1,0), sampled_tray=if(is_sample=1,tray_now_raw,null()), sampled_selected=if(is_sample=1 AND tray_now_raw!=255,tray_now_raw,null()), sampled_tool=if(is_sample=1 AND active_nozzle IN ("left","right"),active_nozzle,null())
 | streamstats current=f last(sampled_tray) AS prior_tray last(sampled_selected) AS prior_selected last(sampled_tool) AS prior_tool
@@ -142,7 +154,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:st
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:telemetry"
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | timechart fixedrange=f bins=240 avg(left_c) AS "Left" avg(left_target_c) AS "Left target" avg(right_c) AS "Right" avg(right_target_c) AS "Right target"
 </query>
           <earliest>$window_start$</earliest>
@@ -164,7 +176,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:tel
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:telemetry"
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | timechart fixedrange=f bins=240 avg(bed_c) AS "Bed" avg(bed_target_c) AS "Bed target" avg(chamber_c) AS "Chamber" avg(chamber_target_c) AS "Chamber target"
 </query>
           <earliest>$window_start$</earliest>
@@ -187,7 +199,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:tel
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:telemetry"
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | timechart fixedrange=f bins=240 latest(progress_pct) AS Progress
 </query>
           <earliest>$window_start$</earliest>
@@ -210,7 +222,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:tel
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:telemetry"
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | eval layer=if(layers&gt;0 AND layer&gt;layers,null(),layer)
 | timechart fixedrange=f bins=240 latest(layer) AS "Layer" latest(layers) AS "Total layers"
 </query>
@@ -235,7 +247,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:tel
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:telemetry"
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | timechart fixedrange=f bins=240 avg(fan_part_raw) AS Part avg(fan_aux_raw) AS Auxiliary avg(fan_exhaust_raw) AS Exhaust avg(fan_heatbreak_raw) AS Heatbreak
 </query>
           <earliest>$window_start$</earliest>
@@ -256,7 +268,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:tel
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:telemetry"
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | timechart fixedrange=f bins=240 latest(speed_pct) AS "Speed (%)" latest(remaining_min) AS "Remaining (min)"
 </query>
           <earliest>$window_start$</earliest>
@@ -282,7 +294,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:tel
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:ams"
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | timechart fixedrange=f bins=240 avg(humidity_pct) by ams_id limit=0 useother=f usenull=f
 </query>
           <earliest>$window_start$</earliest>
@@ -307,7 +319,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:ams
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:status" OR sourcetype="bambu:error" OR sourcetype="bambu:filament" OR sourcetype="bambu:telemetry")
-| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
+| where _time&gt;=tonumber($job_start|s$) AND _time&lt;=if(tonumber($job_end|s$)=0,now(),tonumber($job_end|s$)) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
 | sort 0 _time
 | eval is_sample=if(sourcetype="bambu:telemetry",1,0), sampled_tray=if(is_sample=1,tray_now_raw,null()), sampled_selected=if(is_sample=1 AND tray_now_raw!=255,tray_now_raw,null()), sampled_tool=if(is_sample=1 AND active_nozzle IN ("left","right"),active_nozzle,null())
 | streamstats current=f last(sampled_tray) AS prior_tray last(sampled_selected) AS prior_selected last(sampled_tool) AS prior_tool

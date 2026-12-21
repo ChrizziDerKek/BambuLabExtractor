@@ -21,8 +21,8 @@ Run upgrades between prints. Use a copy of your existing values when upgrading, 
 On a single K3s node with Docker, you can import the image locally.
 
 ```bash
-docker build -t bambulab-extractor:0.3.0 .
-docker image save bambulab-extractor:0.3.0 | sudo k3s ctr images import -
+docker build -t bambulab-extractor:0.3.1 .
+docker image save bambulab-extractor:0.3.1 | sudo k3s ctr images import -
 ```
 
 With the default `image.pullPolicy=Never`, the image must be available on every eligible node. To use a registry, build and push the image to your own repository. Add `--set-string image.repository=registry.example.org/team/bambulab-extractor --set image.pullPolicy=IfNotPresent` to the installation command. If needed, use `--set 'imagePullSecrets[0].name=regcred'` to reference an existing registry Secret. Give each new build a new tag and set `image.tag`. If you leave the tag empty, the chart uses its `appVersion`. For a multi-node local-image installation, use `nodeSelector.kubernetes.io/hostname` in your local values to pin the pod to the node with the imported image, or import the image on each eligible node.
@@ -56,7 +56,7 @@ Only the collector mounts the two keys. Helm values contain only the Secret name
 
 **Reuse an existing budget** — If the previous manifests are already running, stop the old collector first. Add `--set-string persistence.existingClaim=bambu-budget` to the Helm command below and keep the original time zone so the new pod uses the same counter. First verify that the claim is in the correct namespace and contains the database.
 
-Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.3.0.tgz`.
+Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.3.1.tgz`.
 
 ```bash
 helm upgrade --install bambulab-extractor ./helm/BambuLabExtractor \
@@ -127,8 +127,8 @@ index=bambulab_data source="bambu-cloud" earliest=-30m
 
 ## 6. Interpret the events
 
-- `bambu:job` records a transition from an observed active print to `FINISH` or `FAILED`. The printer can report 100 percent or zero minutes remaining before that transition. A connection that first sees a finished job generates no duplicate summary.
-- `observed_s` is elapsed time from the first observed active status, including pauses. `start_observed` means the collector saw a transition from IDLE, FINISH or FAILED into a new active state other than PAUSE. Check `first_state`, `first_progress_pct`, `first_layer`, `last_layer` and `total_layers` for context. Reconnecting starts a fresh observation. `pause_count` includes an initial pause. `observed_pause_ms` counts only the part of each pause that was observed.
+- `bambu:job` records `job_event=start` when an active print is first observed, an optional name `update`, and `job_event=end` on FINISH or FAILED. All events use the same observation ID. Reconnection or a state ending without a confirmed outcome can emit `job_event=interrupted`. A connection that first sees a finished job generates no duplicate summary. The Print Jobs view consolidates the lifecycle; completed-job accounting excludes non-terminal and interrupted events.
+- `observed_s` is elapsed time from the first observed active status, including pauses. `start_observed` means the collector saw a transition from IDLE, FINISH or FAILED into a new active state other than PAUSE. Check `first_state`, `first_progress_pct`, `first_layer`, `last_layer` and `total_layers` for context. Reconnecting starts a fresh observation; a previous interrupted observation ends at its last report. Job state remains in memory, so a process restart may leave an older incomplete observation in Splunk. `pause_count` includes an initial pause. `observed_pause_ms` counts only the part of each pause that was observed.
 - `bambu:status` records state changes. `bambu:telemetry` includes both tools and, when available, `active_nozzle_c` and `active_nozzle_target_c` from the selected extruder. The generic `nozzle_c` value can describe a different tool during a switch. Status changes trigger an immediate sample. Incoming reports are sampled every 10 seconds during a print and before the first status, every 15 seconds for the first five minutes after a recorded completion or failure, then every five minutes at rest. The collector does not poll for extra data.
 - `bambu:error` contains a snapshot of the active codes. Use `hms_added` and `hms_cleared` to track changes. The first observed list is marked by `hms_initial` and may include earlier warnings. The field `print_code_hex` helps match printer messages. Counting error events will also count changes and resolutions.
 - `bambu:device` combines reported nozzle properties by numeric ID, plate material, queue state, camera feature flags, lighting, update state and recognized module versions. It includes no camera stream or credentials. Changed data is sampled at most once per minute with a 15-minute refresh when reports arrive.

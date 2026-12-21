@@ -4,6 +4,7 @@
   <search id="bambu_filament_usage_base">
     <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ job_id=* (sourcetype="bambu:job" OR sourcetype="bambu:status" OR (sourcetype="bambu:filament" channel="ams" action IN ("source_initial","source_loaded","source_unloaded","source_switched")))
+| where sourcetype!="bambu:job" OR ((isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED"))
 | addinfo
 | eval terminal=if(sourcetype="bambu:job",_time,null()), observation_start=if(sourcetype="bambu:job",coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)),null())
 | eventstats max(terminal) AS job_end min(observation_start) AS job_start by host job_id

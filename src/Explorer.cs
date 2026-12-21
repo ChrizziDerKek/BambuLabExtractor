@@ -10,8 +10,13 @@ internal sealed class Pipeline(Settings cfg)
 
     public List<Report> Handle(string alias, int connection, DateTimeOffset when, JsonElement message)
     {
+        List<Report> reports = [];
         if (connection != generation)
         {
+            // Close each previous observation at its last report, not at reconnect time.
+            foreach (Projection previous in states.Values)
+                if (previous.Interrupt() is Report interruption)
+                    reports.Add(interruption);
             // No stale temperatures or job runtimes across lost connections.
             states.Clear();
             generation = connection;
@@ -21,7 +26,8 @@ internal sealed class Pipeline(Settings cfg)
             state = new(cfg, alias);
             states.Add(alias, state);
         }
-        return state.Update(message, when);
+        reports.AddRange(state.Update(message, when));
+        return reports;
     }
 }
 
