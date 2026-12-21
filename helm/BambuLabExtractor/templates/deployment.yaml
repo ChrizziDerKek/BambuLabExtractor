@@ -64,6 +64,8 @@ spec:
               value: /run/bambu/hec.token
             - name: SPLUNK_HEC_URL
               value: {{ .Values.splunk.hecUrl | quote }}
+            - name: SPLUNK_HEC_SKIP_TLS_VERIFY
+              value: {{ .Values.splunk.skipTlsVerify | default false | quote }}
             - name: BAMBU_INDEX
               value: {{ .Values.splunk.index | quote }}
             - name: BAMBU_PRINTER

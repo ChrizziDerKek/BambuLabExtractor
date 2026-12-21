@@ -2,15 +2,15 @@
 
 The collector reads printer status reports from Bambu Cloud and sends selected events to Splunk HEC. The pod needs outbound access to Bambu over HTTPS and MQTT/TLS (TCP ports 443 and 8883) and to the HEC endpoint. It needs no inbound port or direct route to the printer.
 
-Run the Bash examples from the project directory containing the Dockerfile. They use the `data-stack` namespace and the `bambulab-extractor` release. Check your active Kubernetes context first. The Splunk index must already exist, and the HEC token must allow writes to it. The image must trust the certificate used by the HTTPS endpoint.
+Run the Bash examples from the project directory containing the Dockerfile. They use the `data-stack` namespace and the `bambulab-extractor` release. Check your active Kubernetes context first. The Splunk index must already exist, and the HEC token must allow writes to it. By default, the image must trust the certificate used by the HTTPS endpoint.
 
 ## 1. Prepare the image
 
 On a single K3s node with Docker, you can import the image locally.
 
 ```bash
-docker build -t bambulab-extractor:0.2.0 .
-docker image save bambulab-extractor:0.2.0 | sudo k3s ctr images import -
+docker build -t bambulab-extractor:0.2.1 .
+docker image save bambulab-extractor:0.2.1 | sudo k3s ctr images import -
 ```
 
 With the default `image.pullPolicy=Never`, the image must be available on every eligible node. To use a registry, build and push the image to your own repository. Add `--set-string image.repository=registry.example.org/team/bambulab-extractor --set image.pullPolicy=IfNotPresent` to the installation command. If needed, use `--set 'imagePullSecrets[0].name=regcred'` to reference an existing registry Secret. Give each new build a new tag and set `image.tag`. If you leave the tag empty, the chart uses its `appVersion`.
@@ -44,7 +44,7 @@ Only the collector mounts the two keys. Helm values contain only the Secret name
 
 **Reuse an existing budget** — If the previous manifests are already running, stop the old collector first. Add `--set-string persistence.existingClaim=bambu-budget` to the Helm command below and keep the original time zone so the new pod uses the same counter. First verify that the claim is in the correct namespace and contains the database.
 
-Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.2.0.tgz`.
+Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.2.1.tgz`.
 
 ```bash
 helm upgrade --install bambulab-extractor ./helm/BambuLabExtractor \
@@ -61,7 +61,8 @@ Supply your custom values on each upgrade or keep them in a local file and use `
 | `budget.dailyMB` | `250` | 1 to 300 decimal MB per day across all printers. Before each send attempt, the collector reserves the size of the HEC JSON payload plus 128 bytes. This estimate excludes other Splunk data sources. |
 | `budget.dayZone` | `UTC` | Time zone of the Splunk license day, such as `Europe/Berlin`. After initialization, the collector checks the stored time zone. |
 | `splunk.index` | `bambulab_data` | Destination index for events. |
-| `splunk.hecUrl` | `https://splunk:8088/services/collector/event` | HTTPS URL with a valid certificate and the HEC event path. |
+| `splunk.hecUrl` | `https://splunk:8088/services/collector/event` | HTTPS URL with the HEC event path. |
+| `splunk.skipTlsVerify` | `false` | Explicitly disable certificate verification for HEC only. A trusted certificate is recommended. |
 | `bambu.printer` | empty | All linked printers or a single alias shown at sign-in, such as `bbl-0123456789ab`. |
 | `bambu.includeNames` | `false` | Include print job names in status and job events. |
 | `bambu.requestSnapshot` | `false` | Request a status report when the collector connects. |
@@ -85,7 +86,7 @@ After uninstalling the release, you can reuse the claim retained by default in t
 
 ## 5. Verify delivery to Splunk
 
-Use an HTTPS HEC token that allows writes to the configured index. Leave indexer acknowledgment disabled for this token. The collector checks the HEC response code and does not poll acknowledgment IDs. Keep the token out of command history. Keep certificate verification enabled and trust the issuing CA on the machine that runs the test.
+Use an HTTPS HEC token that allows writes to the configured index. Leave indexer acknowledgment disabled for this token. The collector checks the HEC response code and does not poll acknowledgment IDs. Keep the token out of command history. Certificate verification is enabled by default. For a test with an untrusted HEC certificate, set `SPLUNK_HEC_SKIP_TLS_VERIFY=1` before running `hec-test`. The same setting applies to `collect`. It keeps HTTPS encryption but disables server authentication for HEC, allowing a network attacker to intercept the token and event data. It does not affect Bambu Cloud. In Kubernetes, the equivalent setting is `splunk.skipTlsVerify: true` in your Helm values. Prefer trusting the issuing CA for production.
 
 To test HEC before installing the collector, run the following commands in Windows Command Prompt from the directory containing the built executable. Replace the example hostname. Run `init` only once for a fresh local budget. If a database exists, use `budget` to check it. The local database is separate from the Kubernetes volume.
 

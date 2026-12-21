@@ -127,13 +127,18 @@ static async Task Live(string command, Settings settings, string[] args, Cancell
     await Collect(settings, username, token, devices, ct);
 }
 
-static HttpClient HecClient()
+static HttpClient HecClient(Settings settings)
 {
     HttpClientHandler handler = new()
     {
         AllowAutoRedirect = false,
         UseCookies = false
     };
+    if (settings.SkipHecTlsVerify)
+    {
+        Console.Error.WriteLine("Warning: TLS certificate verification for Splunk HEC is disabled.");
+        handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+    }
     return new(handler)
     {
         Timeout = TimeSpan.FromSeconds(10),
@@ -149,7 +154,7 @@ static async Task TestHec(Settings settings, CancellationToken ct)
     string token = Environment.GetEnvironmentVariable("SPLUNK_HEC_TOKEN_FILE") == null && Environment.GetEnvironmentVariable("SPLUNK_HEC_TOKEN") == null
         ? Secrets.Check(Secrets.Prompt("Splunk HEC token (hidden)"), "Invalid HEC token.")
         : Settings.HecToken();
-    using HttpClient client = HecClient();
+    using HttpClient client = HecClient(settings);
     HecWriter writer = new(client, endpoint, token, ledger, TimeProvider.System);
     string id = Guid.NewGuid().ToString("N");
     Report test = Report.Make(settings.Index, "bambulab-extractor", "test", DateTimeOffset.UtcNow, new { test_id = id, synthetic = true });
@@ -165,7 +170,7 @@ static async Task Collect(Settings settings, string username, string token, Prin
 {
     using Budget ledger = new(settings);
     using FileStream instance = File.Open(Path.Combine(settings.DirectoryPath, "collector.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-    using HttpClient client = HecClient();
+    using HttpClient client = HecClient(settings);
     HecWriter writer = new(client, Settings.HecEndpoint(), Settings.HecToken(), ledger, TimeProvider.System);
     Pipeline state = new(settings);
     DateTimeOffset nextCheck = DateTimeOffset.MinValue;
@@ -200,7 +205,7 @@ static async Task Collect(Settings settings, string username, string token, Prin
 }
 
 static void Help() => Console.WriteLine("""
-    BambuLabExtractor 0.2.0   ·   X2D and AMS 2 Pro
+    BambuLabExtractor 0.2.1   ·   X2D and AMS 2 Pro
     demo                      Simulate data volume offline
     explore [minutes] [--raw] Monitor cloud reports and save locally (default 5 min)
     replay <file.ndjson>      Analyze a recording offline

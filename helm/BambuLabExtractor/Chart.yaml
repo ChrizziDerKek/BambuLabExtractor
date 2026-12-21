@@ -2,5 +2,5 @@ apiVersion: v2
 name: bambulab-extractor
 description: A Bambu Cloud collector for Splunk HEC with a persistent daily budget
 type: application
-version: 0.2.0
-appVersion: "0.2.0"
+version: 0.2.1
+appVersion: "0.2.1"

@@ -12,6 +12,7 @@ existingSecret: bambu-tokens
 splunk:
   hecUrl: "https://splunk:8088/services/collector/event"
   index: bambulab_data
+  skipTlsVerify: false # Enable only for a trusted private HEC endpoint with an untrusted certificate.
 
 budget:
   dailyMB: 250

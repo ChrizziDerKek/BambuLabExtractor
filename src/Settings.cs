@@ -5,7 +5,7 @@ namespace BambuLabExtractor;
 
 class OperatorError(string message) : Exception(message);
 
-record Settings(string DirectoryPath, string SessionFile, string Index, TimeZoneInfo Zone, long Limit, string? PrinterFilter, bool IncludeNames, bool RequestSnapshot)
+record Settings(string DirectoryPath, string SessionFile, string Index, TimeZoneInfo Zone, long Limit, string? PrinterFilter, bool IncludeNames, bool RequestSnapshot, bool SkipHecTlsVerify)
 {
     public string Database => Path.Combine(DirectoryPath, "budget.sqlite3");
 
@@ -26,7 +26,7 @@ record Settings(string DirectoryPath, string SessionFile, string Index, TimeZone
             throw new OperatorError("BAMBU_DAILY_MB must be between 1 and 300.");
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(Env("BAMBU_DAY_ZONE") ?? "UTC", out TimeZoneInfo? zone))
             throw new OperatorError("BAMBU_DAY_ZONE specifies an unknown time zone.");
-        return new(dir, Path.GetFullPath(Env("BAMBU_TOKEN_FILE") ?? Path.Combine(dir, "cloud.token")), index, zone, limit * 1_000_000L, Env("BAMBU_PRINTER"), Flag("BAMBU_INCLUDE_NAMES"), Flag("BAMBU_SNAPSHOT"));
+        return new(dir, Path.GetFullPath(Env("BAMBU_TOKEN_FILE") ?? Path.Combine(dir, "cloud.token")), index, zone, limit * 1_000_000L, Env("BAMBU_PRINTER"), Flag("BAMBU_INCLUDE_NAMES"), Flag("BAMBU_SNAPSHOT"), Flag("SPLUNK_HEC_SKIP_TLS_VERIFY"));
     }
 
     public static Uri HecEndpoint()
