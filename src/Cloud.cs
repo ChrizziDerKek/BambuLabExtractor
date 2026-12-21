@@ -36,12 +36,12 @@ class Cloud(HttpClient http, CookieContainer cookies)
             MaxResponseContentBufferSize = 2_000_000
         };
         HttpRequestHeaders headers = client.DefaultRequestHeaders;
-        headers.UserAgent.ParseAdd("BambuLabExtractor/0.1.0");
+        headers.UserAgent.ParseAdd("BambuLabExtractor/0.2.0");
         headers.Accept.ParseAdd("application/json");
         headers.Add("X-BBL-Client-Name", "BambuLabExtractor");
         headers.Add("X-BBL-Client-Type", "homeautomation");
-        headers.Add("X-BBL-Client-Version", "00.01.00.00");
-        headers.Add("X-BBL-Agent-Version", "00.01.00.00");
+        headers.Add("X-BBL-Client-Version", "00.02.00.00");
+        headers.Add("X-BBL-Agent-Version", "00.02.00.00");
         headers.Add("X-BBL-Language", "en-US");
         headers.Add("X-BBL-OS-Type", OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux");
         headers.Add("X-BBL-OS-Version", Environment.OSVersion.Version.ToString());

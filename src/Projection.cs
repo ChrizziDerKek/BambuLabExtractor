@@ -23,6 +23,16 @@ static class Read
             to.Remove(name);
     }
 
+    public static void CopyLabel(this Fields to, JsonElement e, string key, string name)
+    {
+        if (e.Get(key).ValueKind == JsonValueKind.Undefined)
+            return;
+        if (e.Text(key) is string label && Regex.IsMatch(label, @"\A[A-Za-z0-9 _+.-]{1,40}\z"))
+            to[name] = label;
+        else
+            to.Remove(name);
+    }
+
     public static void Packed(this Fields to, long? value, string name)
     {
         if (value is not (>= 0 and <= uint.MaxValue))
@@ -43,25 +53,43 @@ class Projection(Settings cfg, string host)
 {
     private readonly Fields telemetry = [];
     private readonly Dictionary<int, AmsUnit> units = [];
+    private readonly DeviceInfo deviceInfo = new();
     private DateTimeOffset? sampled;
-    private DateTimeOffset? jobObserved;
+    private PrintObservation? observation;
+    private DateTimeOffset? cooldownUntil;
     private string? state;
     private string? taskName;
     private string? previousIssue;
     private long machineError, printError;
     private string[] hms = [];
+    private bool hmsKnown;
 
     public List<Report> Update(JsonElement root, DateTimeOffset time)
     {
         List<Report> result = [];
         JsonElement p = root.Get("print");
-        if (p.ValueKind != JsonValueKind.Object || p.Text("command") is not (null or "push_status"))
+        bool statusReport = p.ValueKind == JsonValueKind.Object && p.Text("command") is (null or "push_status");
+        if (statusReport)
+            deviceInfo.ApplyPrint(p);
+        deviceInfo.ApplyModules(root.Get("info"));
+        if (deviceInfo.Sample(time) is Fields hardware)
+            Add("device", hardware);
+        if (!statusReport)
             return result;
+        string? next = p.Text("gcode_state");
+        bool changed = next is { Length: > 0 and <= 24 } && state != next && Regex.IsMatch(next, "^[A-Z_0-9]+$");
+        if (changed && Active(next) && !Active(state) && state != null)
+        {
+            // Previous job counters must not leak into a new print that starts with a delta.
+            telemetry.Remove("layer");
+            telemetry.Remove("layers");
+            telemetry.Remove("progress_pct");
+            telemetry.Remove("remaining_min");
+            taskName = null;
+        }
         UpdateSensors(p);
         if (cfg.IncludeNames && p.Text("subtask_name") is string name)
             taskName = name[..Math.Min(name.Length, 120)];
-        string? next = p.Text("gcode_state");
-        bool changed = next is { Length: > 0 and <= 24 } && state != next && Regex.IsMatch(next, "^[A-Z_0-9]+$");
         if (changed)
         {
             string? prev = state;
@@ -78,31 +106,34 @@ class Projection(Settings cfg, string host)
                 status["name"] = taskName;
             Add("status", status);
             if (Active(state))
-                jobObserved ??= time;
-            else
             {
-                if (jobObserved is DateTimeOffset start && state is "FINISH" or "FAILED")
+                bool sawStart = prev is ("IDLE" or "FINISH" or "FAILED") && state != "PAUSE";
+                observation ??= new(time, state!, sawStart);
+                cooldownUntil = null;
+            }
+            observation?.OnState(state!, time);
+            if (!Active(state))
+            {
+                if (state is ("FINISH" or "FAILED") && observation != null)
                 {
-                    Fields job = new()
-                    {
-                        ["outcome"] = state,
-                        ["observed_s"] = Math.Max(0, (long)(time - start).TotalSeconds),
-                        ["observed_from"] = start.ToUnixTimeSeconds()
-                    };
-                    if (telemetry.TryGetValue("layer", out object? layer))
-                        job["last_layer"] = layer;
-                    if (taskName is { Length: > 0 })
-                        job["name"] = taskName;
-                    Add("job", job);
+                    observation.Observe(telemetry);
+                    Add("job", observation.Complete(state, time, taskName));
+                    cooldownUntil = time.AddMinutes(5);
                 }
-                jobObserved = null;
+                observation = null;
                 if (state == "IDLE")
                     taskName = null;
             }
         }
+        observation?.Observe(telemetry);
         // HMS is a snapshot array. An empty array explicitly clears the current codes.
+        string[] previousHms = hms;
+        bool firstHms = !hmsKnown && p.Get("hms").ValueKind == JsonValueKind.Array;
         if (p.Get("hms").ValueKind == JsonValueKind.Array)
+        {
+            hmsKnown = true;
             hms = [.. p.Get("hms").Items().Where(x => x.Number("code") != null).Select(x => Hms(x.Number("attr") ?? 0, x.Number("code")!.Value)).Distinct().Order().Take(32)];
+        }
         machineError = p.Number("mc_print_error_code") ?? machineError;
         printError = p.Number("print_error") ?? printError;
         bool issue = machineError != 0 || printError != 0 || hms.Length != 0;
@@ -114,12 +145,17 @@ class Projection(Settings cfg, string host)
                 active = issue,
                 mc_code = machineError,
                 print_code = printError,
+                print_code_hex = printError.ToString("X8", CultureInfo.InvariantCulture),
                 hms,
+                hms_initial = firstHms,
+                hms_added = hms.Except(previousHms),
+                hms_cleared = previousHms.Except(hms),
                 state
             });
         }
         previousIssue = signature;
-        int gap = Active(state) ? 10 : 300;
+        // FINISH can persist while the hotends cool. Sample incoming updates for five minutes.
+        int gap = Active(state) || state == null ? 10 : time < cooldownUntil ? 15 : 300;
         if (telemetry.Count > 0 && (changed || sampled == null || time >= sampled.Value.AddSeconds(gap)))
         {
             Add("telemetry", telemetry);
@@ -189,8 +225,22 @@ class Projection(Settings cfg, string host)
                 _ => "unknown"
             };
         }
+        if (telemetry.GetValueOrDefault("active_nozzle") is string side)
+        {
+            // The generic nozzle fields may describe a different tool during a switch.
+            CopyActive(side, "_c");
+            CopyActive(side, "_target_c");
+        }
         if (p.Text("wifi_signal") is string wifi && int.TryParse(wifi.Replace("dBm", "").Trim(), out int dbm) && dbm is >= -130 and < 0)
             telemetry["wifi_dbm"] = dbm;
+
+        void CopyActive(string side, string suffix)
+        {
+            if (telemetry.TryGetValue(side + suffix, out object? value))
+                telemetry["active_nozzle" + suffix] = value;
+            else
+                telemetry.Remove("active_nozzle" + suffix);
+        }
     }
 }
 
@@ -216,20 +266,27 @@ class AmsUnit(int id)
                 continue;
             string key = $"slot{slot + 1}_";
             // Bambu can represent an empty slot as just its id.
-            if (tray.EnumerateObject().Count() == 1 || tray.Text("tray_type") == "")
-            {
-                inventoryChange |= data.Remove(key + "material");
-                inventoryChange |= data.Remove(key + "rgba");
-                inventoryChange |= data.Remove(key + "remaining_pct");
+            bool empty = tray.EnumerateObject().Count() == 1 || tray.Text("tray_type") == "";
+            bool replaced = Different(key + "material", tray.Text("tray_type")) || Different(key + "rgba", tray.Text("tray_color"));
+            if (empty || replaced)
+                foreach (string field in data.Keys.Where(k => k.StartsWith(key, StringComparison.Ordinal)).ToArray())
+                    inventoryChange |= data.Remove(field);
+            if (empty)
                 continue;
-            }
             if (tray.Text("tray_type") is string material && Regex.IsMatch(material, @"\A[A-Za-z0-9 _+.-]{1,32}\z"))
                 Set(key + "material", material);
             if (tray.Text("tray_color") is string color && Regex.IsMatch(color, @"\A[0-9a-fA-F]{8}\z"))
                 Set(key + "rgba", color);
             data.Copy(tray, "remain", key + "remaining_pct", 0, 100);
+            data.CopyLabel(tray, "tray_sub_brands", key + "sub_brand");
+            data.Copy(tray, "tray_weight", key + "weight_raw");
+            data.Copy(tray, "total_len", key + "total_length_raw");
+            data.Copy(tray, "drying_temp", key + "drying_temp_raw");
+            data.Copy(tray, "drying_time", key + "drying_time_raw");
         }
     }
+
+    private bool Different(string key, string? next) => next != null && data.GetValueOrDefault(key) is string previous && previous != next;
 
     private void Set(string key, string value)
     {

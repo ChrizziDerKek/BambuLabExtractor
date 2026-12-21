@@ -9,8 +9,8 @@ Run the Bash examples from the project directory containing the Dockerfile. They
 On a single K3s node with Docker, you can import the image locally.
 
 ```bash
-docker build -t bambulab-extractor:0.1.0 .
-docker image save bambulab-extractor:0.1.0 | sudo k3s ctr images import -
+docker build -t bambulab-extractor:0.2.0 .
+docker image save bambulab-extractor:0.2.0 | sudo k3s ctr images import -
 ```
 
 With the default `image.pullPolicy=Never`, the image must be available on every eligible node. To use a registry, build and push the image to your own repository. Add `--set-string image.repository=registry.example.org/team/bambulab-extractor --set image.pullPolicy=IfNotPresent` to the installation command. If needed, use `--set 'imagePullSecrets[0].name=regcred'` to reference an existing registry Secret. Give each new build a new tag and set `image.tag`. If you leave the tag empty, the chart uses its `appVersion`.
@@ -44,10 +44,10 @@ Only the collector mounts the two keys. Helm values contain only the Secret name
 
 **Reuse an existing budget** — If the previous manifests are already running, stop the old collector first. Add `--set-string persistence.existingClaim=bambu-budget` to the Helm command below and keep the original time zone so the new pod uses the same counter. First verify that the claim is in the correct namespace and contains the database.
 
-Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./deploy` with `./bambulab-extractor-0.1.0.tgz`.
+Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.2.0.tgz`.
 
 ```bash
-helm upgrade --install bambulab-extractor ./deploy \
+helm upgrade --install bambulab-extractor ./helm/BambuLabExtractor \
   --namespace data-stack \
   --set-string splunk.hecUrl=https://splunk.example.org:8088/services/collector/event \
   --set-string budget.dayZone=UTC \
@@ -82,3 +82,41 @@ kubectl -n data-stack exec deployment/bambulab-extractor -c collector -- dotnet 
 The deployment uses one replica and the `Recreate` strategy. An init container creates the database on an empty volume and checks the existing database on subsequent starts. The init container stops if the marker file is present but the database is missing, or if the time zone differs. In that case, check the volume mount and backup. A new volume starts with an empty counter.
 
 After uninstalling the release, you can reuse the claim retained by default in this example with `--set-string persistence.existingClaim=bambulab-extractor-budget`. Run only one collector per daily budget and keep the same claim.
+
+## 5. Verify delivery to Splunk
+
+Use an HTTPS HEC token that allows writes to the configured index. Leave indexer acknowledgment disabled for this token. The collector checks the HEC response code and does not poll acknowledgment IDs. Keep the token out of command history. Keep certificate verification enabled and trust the issuing CA on the machine that runs the test.
+
+To test HEC before installing the collector, run the following commands in Windows Command Prompt from the directory containing the built executable. Replace the example hostname. Run `init` only once for a fresh local budget. If a database exists, use `budget` to check it. The local database is separate from the Kubernetes volume.
+
+```bat
+set "SPLUNK_HEC_URL=https://splunk.example.org:8088/services/collector/event"
+BambuLabExtractor.exe init
+BambuLabExtractor.exe hec-test
+```
+
+The test uses `SPLUNK_HEC_TOKEN_FILE` or `SPLUNK_HEC_TOKEN` if configured. Otherwise, enter the token at the hidden prompt. It sends a single synthetic event with a random test ID, uses the budget, and never contacts Bambu. It does not retry. Run the exact search printed in the terminal to confirm indexing.
+
+To test from an existing deployment with its own HEC Secret and budget, run the following command.
+
+```bash
+kubectl -n data-stack exec deployment/bambulab-extractor -c collector -- dotnet BambuLabExtractor.dll hec-test
+```
+
+After starting `collect`, check the event counts for the default index in Splunk.
+
+```spl
+index=bambulab_data source="bambu-cloud" earliest=-30m
+| stats count latest(_time) as last_seen by host sourcetype
+| convert ctime(last_seen)
+```
+
+## 6. Interpret the events
+
+- `bambu:job` records a transition from an observed active print to `FINISH` or `FAILED`. The printer can report 100 percent or zero minutes remaining before that transition. A connection that first sees a finished job generates no duplicate summary.
+- `observed_s` is elapsed time from the first observed active status, including pauses. `start_observed` means the collector saw a transition from IDLE, FINISH or FAILED into a new active state other than PAUSE. Check `first_state`, `first_progress_pct`, `first_layer`, `last_layer` and `total_layers` for context. Reconnecting starts a fresh observation. `pause_count` includes an initial pause. `observed_pause_ms` counts only the part of each pause that was observed.
+- `bambu:status` records state changes. `bambu:telemetry` includes both tools and, when available, `active_nozzle_c` and `active_nozzle_target_c` from the selected extruder. The generic `nozzle_c` value can describe a different tool during a switch. Status changes trigger an immediate sample. Incoming reports are sampled every 10 seconds during a print and before the first status, every 15 seconds for the first five minutes after a recorded completion or failure, then every five minutes at rest. The collector does not poll for extra data.
+- `bambu:error` contains a snapshot of the active codes. Use `hms_added` and `hms_cleared` to track changes. The first observed list is marked by `hms_initial` and may include earlier warnings. The field `print_code_hex` helps match printer messages. Counting error events will also count changes and resolutions.
+- `bambu:device` combines reported nozzle properties by numeric ID, plate material, queue state, camera feature flags, lighting, update state and recognized module versions. It includes no camera stream or credentials. Changed data is sampled at most once per minute with a 15-minute refresh when reports arrive.
+- `bambu:ams` includes the slot material, color, remaining percentage and optional sub-brand, weight, length and drying settings. Fields ending in `_raw` preserve device values without assuming units. Spool metadata and rounded percentages cannot establish gram consumption.
+- `explore` writes local HEC envelopes to `events.ndjson`. `fields.json` contains field paths, types and counts. Use `replay` only with MQTT messages or a private capture. Keep any `private.ndjson` file local because it can contain credentials.

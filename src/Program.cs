@@ -44,6 +44,10 @@ try
             }
             break;
 
+        case "hec-test" when args.Length == 1:
+            await TestHec(settings, stop.Token);
+            break;
+
         case "login" or "collect" when args.Length == 1:
         case "explore":
             await Live(command, settings, args, stop.Token);
@@ -123,20 +127,45 @@ static async Task Live(string command, Settings settings, string[] args, Cancell
     await Collect(settings, username, token, devices, ct);
 }
 
-static async Task Collect(Settings settings, string username, string token, Printer[] devices, CancellationToken ct)
+static HttpClient HecClient()
 {
-    using Budget ledger = new(settings);
-    using FileStream instance = File.Open(Path.Combine(settings.DirectoryPath, "collector.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     HttpClientHandler handler = new()
     {
         AllowAutoRedirect = false,
         UseCookies = false
     };
-    using HttpClient client = new(handler)
+    return new(handler)
     {
         Timeout = TimeSpan.FromSeconds(10),
         MaxResponseContentBufferSize = 64 * 1024
     };
+}
+
+static async Task TestHec(Settings settings, CancellationToken ct)
+{
+    using Budget ledger = new(settings);
+    Uri endpoint = Settings.HecEndpoint();
+    Console.WriteLine($"Testing HTTPS delivery to {endpoint.Authority} for index {settings.Index}.");
+    string token = Environment.GetEnvironmentVariable("SPLUNK_HEC_TOKEN_FILE") == null && Environment.GetEnvironmentVariable("SPLUNK_HEC_TOKEN") == null
+        ? Secrets.Check(Secrets.Prompt("Splunk HEC token (hidden)"), "Invalid HEC token.")
+        : Settings.HecToken();
+    using HttpClient client = HecClient();
+    HecWriter writer = new(client, endpoint, token, ledger, TimeProvider.System);
+    string id = Guid.NewGuid().ToString("N");
+    Report test = Report.Make(settings.Index, "bambulab-extractor", "test", DateTimeOffset.UtcNow, new { test_id = id, synthetic = true });
+    Console.WriteLine("Search for this event in Splunk using the following query.");
+    Console.WriteLine($"index={settings.Index} sourcetype=bambu:test earliest=-15m \"{id}\"");
+    await writer.Send(test, ct);
+    if (writer.Sent != 1)
+        throw new OperatorError("HEC did not confirm the test. Check Splunk before trying again.");
+    Console.WriteLine($"HEC accepted the test event ({test.Charge} B reserved). Verify that it appears in search.");
+}
+
+static async Task Collect(Settings settings, string username, string token, Printer[] devices, CancellationToken ct)
+{
+    using Budget ledger = new(settings);
+    using FileStream instance = File.Open(Path.Combine(settings.DirectoryPath, "collector.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    using HttpClient client = HecClient();
     HecWriter writer = new(client, Settings.HecEndpoint(), Settings.HecToken(), ledger, TimeProvider.System);
     Pipeline state = new(settings);
     DateTimeOffset nextCheck = DateTimeOffset.MinValue;
@@ -171,13 +200,14 @@ static async Task Collect(Settings settings, string username, string token, Prin
 }
 
 static void Help() => Console.WriteLine("""
-    BambuLabExtractor 0.1.0   ·   X2D and AMS 2 Pro
+    BambuLabExtractor 0.2.0   ·   X2D and AMS 2 Pro
     demo                      Simulate data volume offline
     explore [minutes] [--raw] Monitor cloud reports and save locally (default 5 min)
     replay <file.ndjson>      Analyze a recording offline
     login                     Sign in interactively and save the session
     init                      Initialize the budget database once
     budget                    Show reserved bytes
+    hec-test                  Send one synthetic event to Splunk HEC without contacting Bambu
     collect                   Continuously send events to Splunk HEC (explicit opt-in)
-    See deploy/README.md for Kubernetes installation instructions.
+    See helm/BambuLabExtractor/README.md for Kubernetes installation instructions.
     """);

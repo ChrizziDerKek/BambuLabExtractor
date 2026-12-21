@@ -136,7 +136,8 @@ class HecWriter(HttpClient http, Uri endpoint, string token, Budget budget, Time
 
     public async Task Send(Report report, CancellationToken ct)
     {
-        for (int attempt = 0; attempt < 2; ++attempt)
+        int attempts = report.Kind == "test" ? 1 : 2;
+        for (int attempt = 0; attempt < attempts; ++attempt)
         {
             ct.ThrowIfCancellationRequested();
             using HttpRequestMessage req = new(HttpMethod.Post, endpoint);
@@ -174,7 +175,7 @@ class HecWriter(HttpClient http, Uri endpoint, string token, Budget budget, Time
                     ++Sent;
                     return;
                 }
-                if ((int)response.StatusCode < 500 && response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout))
+                if (attempts == 1 || ((int)response.StatusCode < 500 && response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout)))
                     throw new OperatorError($"HEC HTTP {(int)response.StatusCode}. Check the index, token and HTTPS path.");
                 RetryConditionHeaderValue? retry = response.Headers.RetryAfter;
                 if (retry is not null)
@@ -187,10 +188,14 @@ class HecWriter(HttpClient http, Uri endpoint, string token, Budget budget, Time
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException)
             {
                 // A timeout may already have reached the indexer. Keep the reservation.
+                if (attempts == 1)
+                    throw;
             }
-            await Task.Delay(delay, clock, ct);
+            if (attempt + 1 < attempts)
+                await Task.Delay(delay, clock, ct);
         }
         ++Skipped;
-        Console.Error.WriteLine("HEC is unreachable. Event dropped after two attempts.");
+        if (attempts > 1)
+            Console.Error.WriteLine("HEC is unreachable. Event dropped after two attempts.");
     }
 }
