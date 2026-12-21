@@ -1,6 +1,6 @@
 <form version="1.1" theme="light" stylesheet="hide_edit.css">
   <label>Print Job Details</label>
-  <description>Technical data for one observed print. The timeline shows individual reported filament loads, unloads and source changes, active-tool switches, printer states and HMS events. Older jobs use sampled inference. Raw extruder assignments are shown separately and do not count as filament changes.</description>
+  <description>Technical data for one observed print. The event timeline shows reported filament source changes, printer state and HMS events. The full chronological table at the bottom includes the initial observations, raw extruder assignments and all available event context. Older jobs use sampled inference.</description>
   <fieldset submitButton="false">
     <input type="text" token="job_host" depends="$show_job_parameters$" searchWhenChanged="true">
       <label>Printer</label>
@@ -117,7 +117,7 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:st
 | eval prior_raw=if(is_sample=1,if(timeline_action="source_switched",prior_selected,prior_tray),coalesce(from_tray_raw,previous_tray_raw)), next_raw=if(is_sample=1,sampled_tray,to_tray_raw)
 | eval prior_label=case(isnotnull(from_source),from_source,isnotnull(previous_source),previous_source,prior_raw=255,"No tray reported",prior_raw=254,"External spool",prior_raw&gt;=0 AND prior_raw&lt;=15,"AMS ".(floor(prior_raw/4)+1).", slot ".((prior_raw%4)+1),isnotnull(prior_raw),"Raw tray ".prior_raw), next_label=case(isnotnull(to_source),to_source,next_raw=255,"No tray reported",next_raw=254,"External spool",next_raw&gt;=0 AND next_raw&lt;=15,"AMS ".(floor(next_raw/4)+1).", slot ".((next_raw%4)+1),isnotnull(next_raw),"Raw tray ".next_raw)
 | eval prior_material=coalesce(from_material,if(isnull(from_source),previous_material,null())), prior_rgba=upper(coalesce(from_rgba,if(isnull(from_source),previous_rgba,null()))), next_rgba=upper(to_rgba)
-| eval prior_color=if(match(prior_rgba,"^[0-9A-F]{6}([0-9A-F]{2})?$"),"#".substr(prior_rgba,1,6),null()), next_color=if(match(next_rgba,"^[0-9A-F]{6}([0-9A-F]{2})?$"),"#".substr(next_rgba,1,6),null())
+| eval prior_color=if((len(prior_rgba)=6 OR len(prior_rgba)=8) AND prior_rgba=replace(prior_rgba,"[^0-9A-F]",""),"#".substr(prior_rgba,1,6),null()), next_color=if((len(next_rgba)=6 OR len(next_rgba)=8) AND next_rgba=replace(next_rgba,"[^0-9A-F]",""),"#".substr(next_rgba,1,6),null())
 | eval prior_context=mvjoin(mvappend(prior_material,prior_color)," · "), next_context=mvjoin(mvappend(to_material,next_color)," · ")
 | eval from_label=if(isnotnull(prior_context),coalesce(prior_label,"Unknown")." (".prior_context.")",prior_label), to_label=if(isnotnull(next_context),coalesce(next_label,"Unknown")." (".next_context.")",next_label)
 | eval From=case(timeline_action="status",coalesce(previous,"Initial observation"),like(timeline_action,"source_%"),coalesce(from_label,"Unknown"),timeline_action="tool_switched",coalesce(from_tool,prior_tool,"Unknown")), To=case(timeline_action="status",state,like(timeline_action,"source_%"),coalesce(to_label,"Unknown"),timeline_action="tool_switched",coalesce(to_tool,sampled_tool,"Unknown"))
@@ -303,14 +303,34 @@ index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:ams
   <row depends="$job_host$">
     <panel>
       <table>
-        <title>Initial observations and raw extruder assignments</title>
+        <title>Chronological timeline - state, errors and filament / tool events</title>
         <search>
           <query>
-index=bambulab_data source="bambu-cloud" host=$job_host|s$ sourcetype="bambu:filament" (action="source_initial" OR action="tool_initial" OR action="assignment_initial" OR action="assignment_changed")
+index=bambulab_data source="bambu-cloud" host=$job_host|s$ (sourcetype="bambu:status" OR sourcetype="bambu:error" OR sourcetype="bambu:filament" OR sourcetype="bambu:telemetry")
 | where _time&gt;=tonumber($job_start|s$) AND _time&lt;=tonumber($job_end|s$) AND (($job_key|s$="legacy" AND isnull(job_id)) OR job_id=$job_key|s$)
-| eval Timestamp=strftime(_time,"%Y-%m-%d %H:%M:%S").".".printf("%03d",round((_time-floor(_time))*1000)), Observation=replace(action,"_"," "), Nozzle=coalesce(tool,to_tool,active_nozzle), Source=to_source, "Previous slot word"=from_slot_word_raw, "Slot word"=to_slot_word_raw, "Previous holder"=from_hotend_raw, Holder=to_hotend_raw
 | sort 0 _time
-| table Timestamp Observation Nozzle Source "Previous slot word" "Slot word" "Previous holder" Holder
+| eval is_sample=if(sourcetype="bambu:telemetry",1,0), sampled_tray=if(is_sample=1,tray_now_raw,null()), sampled_selected=if(is_sample=1 AND tray_now_raw!=255,tray_now_raw,null()), sampled_tool=if(is_sample=1 AND active_nozzle IN ("left","right"),active_nozzle,null())
+| streamstats current=f last(sampled_tray) AS prior_tray last(sampled_selected) AS prior_selected last(sampled_tool) AS prior_tool
+| eval legacy_tray=if($job_key|s$="legacy" AND is_sample=1 AND isnotnull(prior_tray) AND isnotnull(sampled_tray) AND prior_tray!=sampled_tray,case(sampled_tray=255,"source_unloaded",isnotnull(prior_selected) AND prior_selected!=sampled_tray,"source_switched",true(),"source_loaded"),null())
+| eval legacy_tool=if($job_key|s$="legacy" AND is_sample=1 AND isnotnull(prior_tool) AND isnotnull(sampled_tool) AND prior_tool!=sampled_tool,"tool_switched",null())
+| eval timeline_action=case(sourcetype="bambu:status","status",sourcetype="bambu:error","error",sourcetype="bambu:filament",action,is_sample=1,mvappend(legacy_tray,legacy_tool))
+| where isnotnull(timeline_action)
+| mvexpand timeline_action
+| spath path=hms_added{} output=added_codes
+| spath path=hms_cleared{} output=cleared_codes
+| spath path=hms{} output=current_codes
+| eval prior_raw=if(is_sample=1,if(timeline_action="source_switched",prior_selected,prior_tray),coalesce(from_tray_raw,previous_tray_raw)), next_raw=if(is_sample=1,sampled_tray,to_tray_raw)
+| eval prior_label=case(isnotnull(from_source),from_source,isnotnull(previous_source),previous_source,prior_raw=255,"No tray reported",prior_raw=254,"External spool",prior_raw&gt;=0 AND prior_raw&lt;=15,"AMS ".(floor(prior_raw/4)+1).", slot ".((prior_raw%4)+1),isnotnull(prior_raw),"Raw tray ".prior_raw), next_label=case(isnotnull(to_source),to_source,next_raw=255,"No tray reported",next_raw=254,"External spool",next_raw&gt;=0 AND next_raw&lt;=15,"AMS ".(floor(next_raw/4)+1).", slot ".((next_raw%4)+1),isnotnull(next_raw),"Raw tray ".next_raw)
+| eval from_label=if(isnotnull(from_material),prior_label." (".from_material.")",if(isnotnull(previous_material) AND isnull(from_source),prior_label." (".previous_material.")",prior_label)), to_label=if(isnotnull(to_material),next_label." (".to_material.")",next_label)
+| eval category=case(timeline_action="status","Printer state",timeline_action="error","HMS / error",like(timeline_action,"source_%"),"AMS source",like(timeline_action,"tool_%"),"Active tool",like(timeline_action,"assignment_%"),"Tool assignment",true(),"Other")
+| eval evidence=if(is_sample=1,"Sampled inference",if(timeline_action="assignment_initial" OR timeline_action="assignment_changed","Raw assignment","Reported event"))
+| eval detail=case(timeline_action="status",coalesce(previous,"Initial observation")." → ".state,timeline_action="error",if(hms_initial="true","Initial alert snapshot",if(active="true","Active alert","Alert cleared"))." | Added: ".coalesce(mvjoin(added_codes,", "),"-")." | Cleared: ".coalesce(mvjoin(cleared_codes,", "),"-")." | Current: ".coalesce(mvjoin(current_codes,", "),"-")." | Print code: ".coalesce(print_code_hex,"-")." | Machine code: ".coalesce(tostring(mc_code),"-"),timeline_action="source_initial",coalesce(to_label,"Unknown source"),like(timeline_action,"source_%"),coalesce(from_label,"Unknown")." → ".coalesce(to_label,"Unknown"),timeline_action="tool_initial",coalesce(to_tool,"Unknown tool"),timeline_action="tool_switched",coalesce(from_tool,prior_tool,"Unknown")." → ".coalesce(to_tool,sampled_tool,"Unknown"),like(timeline_action,"assignment_%"),coalesce(tool,"Unknown tool")." | slot word ".coalesce(tostring(from_slot_word_raw),"initial")." → ".coalesce(tostring(to_slot_word_raw),"unknown")." | holder ".coalesce(tostring(from_hotend_raw),"initial")." → ".coalesce(tostring(to_hotend_raw),"unknown"),true(),timeline_action)
+| eval layer=if(layers&gt;0 AND layer&gt;layers,null(),layer), elapsed=round(_time-tonumber($job_start|s$),1)
+
+| eval Timestamp=strftime(_time,"%Y-%m-%d %H:%M:%S").".".printf("%03d",round((_time-floor(_time))*1000)), Action=replace(timeline_action,"_"," ")
+| sort 0 _time
+| table Timestamp elapsed category Action detail evidence state layer progress_pct
+| rename elapsed AS "Elapsed (s)" category AS Category detail AS Details evidence AS Evidence state AS State layer AS Layer progress_pct AS "Progress (%)"
 </query>
           <earliest>$window_start$</earliest>
           <latest>$window_end$</latest>
