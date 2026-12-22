@@ -1,6 +1,6 @@
 <form version="1.1" theme="light" stylesheet="hide_edit.css" script="bambu_colors.js">
   <label>Filament Overview</label>
-  <description>Last reported AMS inventory and recorded filament usage by printer, material, product and RGB color. Remaining percentages are printer estimates. Usage includes only completed observations wholly within the selected period, with dedicated source events (collector 0.3.0 or later). It is not a physical spool ID or an extrusion measurement.</description>
+  <description>Grams are estimated from the reported spool capacity and AMS percentage. Ranges show readings for the same slot and profile over the 24 hours ending at its latest report. They are not scale measurements. The time filter applies to usage and history.</description>
   <search id="bambu_filament_usage_base">
     <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ job_id=* (sourcetype="bambu:job" OR sourcetype="bambu:status" OR (sourcetype="bambu:filament" channel="ams" action IN ("source_initial","source_loaded","source_unloaded","source_switched")))
@@ -50,22 +50,37 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ job_id=* (sourcetype="
   <row>
     <panel>
       <table id="bambu_filament_inventory">
-        <title>Latest reported AMS inventory (all time)</title>
+        <title>Latest AMS inventory · range over the preceding 24 hours</title>
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
-| sort 0 - _time
-| dedup host ams_id
+| fields _time host ams_id slot*_material slot*_rgba slot*_sub_brand slot*_remaining_pct slot*_weight_raw humidity_pct temp_c
+| eventstats max(_time) AS asof by host ams_id
+| where _time&gt;=asof-86400
 | eval Slot=split("1,2,3,4",",")
 | mvexpand Slot
-| eval Material=case(Slot="1",slot1_material,Slot="2",slot2_material,Slot="3",slot3_material,Slot="4",slot4_material), Product=case(Slot="1",slot1_sub_brand,Slot="2",slot2_sub_brand,Slot="3",slot3_sub_brand,Slot="4",slot4_sub_brand), remain=tonumber(case(Slot="1",slot1_remaining_pct,Slot="2",slot2_remaining_pct,Slot="3",slot3_remaining_pct,Slot="4",slot4_remaining_pct)), rgba=upper(case(Slot="1",slot1_rgba,Slot="2",slot2_rgba,Slot="3",slot3_rgba,Slot="4",slot4_rgba))
-| eval Color=if((len(rgba)=6 OR len(rgba)=8) AND rgba=replace(rgba,"[^0-9A-F]",""),"#".substr(rgba,1,6),null()), RemainingPct=if(remain&gt;=0 AND remain&lt;=100,remain,null()), Printer=host, AMS=tonumber(ams_id)+1
-| eval Material=coalesce(Material,"Unknown / empty"), Product=coalesce(Product,"-"), "Remaining (%)"=RemainingPct, "Last seen"=strftime(_time,"%Y-%m-%d %H:%M:%S"), "Sample age"=tostring(floor(max(0,now()-_time)),"duration")
+| eval Material=case(Slot="1",slot1_material,Slot="2",slot2_material,Slot="3",slot3_material,Slot="4",slot4_material), Product=case(Slot="1",slot1_sub_brand,Slot="2",slot2_sub_brand,Slot="3",slot3_sub_brand,Slot="4",slot4_sub_brand), remain=tonumber(case(Slot="1",slot1_remaining_pct,Slot="2",slot2_remaining_pct,Slot="3",slot3_remaining_pct,Slot="4",slot4_remaining_pct)), rgba=upper(case(Slot="1",slot1_rgba,Slot="2",slot2_rgba,Slot="3",slot3_rgba,Slot="4",slot4_rgba)), nominal=tonumber(case(Slot="1",slot1_weight_raw,Slot="2",slot2_weight_raw,Slot="3",slot3_weight_raw,Slot="4",slot4_weight_raw))
+| eval Color=if((len(rgba)=6 OR len(rgba)=8) AND rgba=replace(rgba,"[^0-9A-F]",""),"#".substr(rgba,1,6),null()), Printer=host, AMS=tonumber(ams_id)+1
+| eval pct=if(remain&gt;=0 AND remain&lt;=100 AND (isnotnull(Material) OR isnotnull(Color)),remain,null()), capacity=if(nominal&gt;0 AND nominal&lt;=10000,nominal,null())
+| eval profile=coalesce(Material,"?")."|".coalesce(Product,"?")."|".coalesce(rgba,"?")."|".coalesce(tostring(capacity),"?")
+| sort 0 host ams_id Slot - _time
+| streamstats current=f window=1 global=f last(profile) AS newer by host ams_id Slot
+| eval changed=if(isnotnull(newer) AND newer!=profile,1,0)
+| streamstats sum(changed) AS segments by host ams_id Slot
+| where segments=0
+| eventstats count(pct) AS n_readings min(pct) AS low_pct max(pct) AS high_pct by host ams_id Slot
+| where _time=asof
+| dedup host ams_id Slot
+| eval grams=if(isnotnull(capacity) AND isnotnull(pct),round(capacity*pct/100),null()), spread=case(isnull(low_pct),"—",low_pct=high_pct,printf("%g%%",low_pct),true(),printf("%g–%g%%",low_pct,high_pct))
+| eval gram_range=case(isnull(capacity) OR isnull(low_pct),"—",low_pct=high_pct,printf("%.0f",capacity*low_pct/100),true(),printf("%.0f–%.0f",capacity*low_pct/100,capacity*high_pct/100))
+| eval Material=coalesce(Material,"Unknown / empty"), Product=coalesce(Product,"—"), Color=coalesce(Color,"—"), "AMS (%)"=if(isnull(pct),"—",printf("%g",pct)), "Est. left (g)"=if(isnull(grams),"—",printf("%.0f",grams)), "Reported range"=spread, "Est. range (g)"=gram_range, "Last seen"=strftime(_time,"%Y-%m-%d %H:%M:%S"), "Sample age"=tostring(floor(max(0,now()-_time)),"duration")
 | sort 0 Printer AMS Slot
-| table Printer AMS Slot Material Product Color "Remaining (%)" "Last seen" "Sample age"
+| table Printer AMS Slot Material Product Color "AMS (%)" "Est. left (g)" "Reported range" "Est. range (g)" "Last seen" "Sample age"
 </query>
           <earliest>0</earliest>
           <latest>now</latest>
+          <refresh>60s</refresh>
+          <refreshType>delay</refreshType>
         </search>
         <option name="drilldown">none</option>
         <option name="count">25</option>
@@ -137,7 +152,7 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
       <html>
         <p>Selected time is the time between reported AMS source selections and the next source or completed job boundary. Running time counts only the intervals in RUNNING state; pauses and preparation are excluded. Both are observations, not extrusion or consumption measurements.</p>
         <p>Observations counts completed job observations, Selections counts reported loads and source switches, and SwitchIns counts transitions to a different source. Profile totals combine identical material, product and RGB color, even if a spool was replaced. Unknown metadata stays unknown. Older sampled jobs, ongoing jobs and jobs crossing the selected range are excluded from usage totals.</p>
-        <p>The latest inventory may be stale when the printer is idle or offline. Refer to the last seen time. Remaining percentages can fluctuate and are not calibrated weight measurements.</p>
+        <p>An AMS estimate can rise again during a print. The inventory preserves the last reported percentage. Missing percentage or capacity leaves the corresponding estimate blank (—). The range resets after a detected slot or profile change. An identical replacement spool can be indistinguishable.</p>
       </html>
     </panel>
   </row>

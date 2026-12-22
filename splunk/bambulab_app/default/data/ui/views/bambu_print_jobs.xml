@@ -1,6 +1,6 @@
 <form version="1.1" theme="light" stylesheet="hide_edit.css">
   <label>Print Jobs</label>
-  <description>Live and completed print observations. The table updates every 30 seconds; click any row to inspect the available telemetry and events. A connection loss can leave a partial observation. No recent data means no report was received for five minutes.</description>
+  <description>Each row represents one print observation. A final result replaces the live state. Turn on earlier incomplete observations to inspect gaps and reconnects. Select a row for details.</description>
   <fieldset submitButton="false">
     <input type="time" token="period">
       <label>Time range</label>
@@ -21,25 +21,40 @@
       <fieldForLabel>host</fieldForLabel>
       <fieldForValue>host</fieldForValue>
     </input>
+    <input type="dropdown" token="show_partial" searchWhenChanged="true">
+      <label>Earlier incomplete observations</label>
+      <choice value="current">Hide</choice>
+      <choice value="all">Show</choice>
+      <default>current</default>
+    </input>
   </fieldset>
   <row>
     <panel>
       <table>
-        <title>Print jobs - running and completed</title>
+        <title>Print jobs · current and completed</title>
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ (sourcetype="bambu:job" OR (job_id=* (sourcetype="bambu:status" OR sourcetype="bambu:telemetry" OR sourcetype="bambu:filament")))
-| eval is_job=if(sourcetype="bambu:job",1,0), terminal=if(sourcetype="bambu:job" AND (job_event IN ("end","interrupted") OR (isnull(job_event) AND isnotnull(outcome))),1,0)
-| eval observation_key=coalesce(job_id,"legacy:".printf("%.3f",_time)), declared_start=if(is_job=1,coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)),null()), terminal_epoch=if(terminal=1,_time,null()), terminal_result=if(terminal=1,outcome,null())
-| stats min(declared_start) AS declared_start min(_time) AS first_seen max(_time) AS last_seen max(terminal_epoch) AS terminal_epoch latest(terminal_result) AS terminal_result latest(name) AS print_name latest(state) AS last_state latest(start_observed) AS start_observed latest(eval(if(terminal=1,total_layers,null()))) AS final_layers latest(layers) AS current_layers latest(total_layers) AS declared_layers latest(progress_pct) AS current_progress latest(eval(if(terminal=1,observed_s,null()))) AS final_duration latest(eval(if(terminal=1,pause_count,null()))) AS final_pauses latest(eval(if(terminal=1,observed_pause_ms,null()))) AS final_pause_ms latest(eval(if(terminal=1,ams_source_switches,null()))) AS final_ams latest(eval(if(terminal=1,tool_switches,null()))) AS final_tool dc(eval(if(sourcetype="bambu:status" AND state="PAUSE",_time,null()))) AS observed_pauses count(eval(sourcetype="bambu:filament" AND channel="ams")) AS ams_evidence count(eval(sourcetype="bambu:filament" AND channel="tool")) AS tool_evidence dc(eval(if(sourcetype="bambu:filament" AND action="source_switched",_time,null()))) AS observed_ams dc(eval(if(sourcetype="bambu:filament" AND action="tool_switched",_time,null()))) AS observed_tool by host observation_key
+| eval is_job=if(sourcetype="bambu:job",1,0), confirmed=if(sourcetype="bambu:job" AND (job_event="end" OR isnull(job_event)) AND outcome IN ("FINISH","FAILED"),1,0)
+| eval declared_start=if(is_job=1,coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)),null()), clean_id=lower(trim(mvindex(job_id,0)))
+| eval observation_key=if(len(clean_id)&gt;0,clean_id,"legacy:".printf("%.3f",coalesce(declared_start,_time)))
+| eventstats max(confirmed) AS has_end by host observation_key
+| eval terminal=if(confirmed=1 OR (has_end=0 AND is_job=1 AND job_event="interrupted"),1,0)
+| eval terminal_epoch=if(terminal=1,_time,null()), terminal_result=if(terminal=1,outcome,null()), final_name=if(confirmed=1,name,null())
+| stats min(declared_start) AS declared_start min(_time) AS first_seen max(_time) AS last_seen max(terminal_epoch) AS terminal_epoch latest(terminal_result) AS terminal_result latest(final_name) AS confirmed_name latest(name) AS print_name latest(state) AS last_state latest(start_observed) AS start_observed latest(eval(if(terminal=1,total_layers,null()))) AS final_layers latest(layers) AS current_layers latest(total_layers) AS declared_layers latest(progress_pct) AS current_progress latest(eval(if(terminal=1,observed_s,null()))) AS final_duration latest(eval(if(terminal=1,pause_count,null()))) AS final_pauses latest(eval(if(terminal=1,observed_pause_ms,null()))) AS final_pause_ms latest(eval(if(terminal=1,ams_source_switches,null()))) AS final_ams latest(eval(if(terminal=1,tool_switches,null()))) AS final_tool dc(eval(if(sourcetype="bambu:status" AND state="PAUSE",_time,null()))) AS observed_pauses count(eval(sourcetype="bambu:filament" AND channel="ams")) AS ams_evidence count(eval(sourcetype="bambu:filament" AND channel="tool")) AS tool_evidence dc(eval(if(sourcetype="bambu:filament" AND action="source_switched",_time,null()))) AS observed_ams dc(eval(if(sourcetype="bambu:filament" AND action="tool_switched",_time,null()))) AS observed_tool by host observation_key
 | eval start_epoch=coalesce(declared_start,first_seen), end_epoch=coalesce(terminal_epoch,last_seen), job_key=if(like(observation_key,"legacy:%"),"legacy",observation_key)
 | where isnotnull(start_epoch) AND start_epoch&lt;=end_epoch
+| eval start_key=printf("%.3f",start_epoch), terminal_rank=case(terminal_result IN ("FINISH","FAILED"),3,last_state IN ("FINISH","FAILED"),2,isnotnull(terminal_result),1,true(),0)
+| eventstats max(terminal_rank) AS best_at_start by host start_key
+| where best_at_start&lt;2 OR terminal_rank=best_at_start
 | eventstats max(start_epoch) AS newest_start by host
 | eval Result=case(isnotnull(terminal_result),terminal_result,last_state IN ("FINISH","FAILED"),last_state." (no summary)",start_epoch&lt;newest_start,"INTERRUPTED (inferred)",now()-last_seen&gt;300,"NO RECENT DATA",last_state IN ("PREPARE","RUNNING","PAUSE","SLICING","INIT"),last_state,true(),"OBSERVING")
 | eval live=if(isnull(terminal_result) AND Result IN ("PREPARE","RUNNING","PAUSE","SLICING","INIT","OBSERVING"),1,0)
-| eval Printer=host, Print=coalesce(trim(print_name),"Unnamed print"), Layers=coalesce(final_layers,current_layers,declared_layers), Progress=if(Result="FINISH","100%",if(isnull(current_progress),"-",tostring(round(current_progress,1))."%")), Duration=tostring(coalesce(final_duration,floor(max(0,end_epoch-start_epoch))),"duration"), Pauses=coalesce(final_pauses,if(job_key!="legacy",observed_pauses,null())), StartObserved=case(start_observed="true","Yes",start_observed="false","No",true(),"Unknown"), AMSSwitches=if(isnotnull(final_ams),tostring(final_ams),if(ams_evidence&gt;0,tostring(observed_ams),"Not tracked")), ToolSwitches=if(isnotnull(final_tool),tostring(final_tool),if(tool_evidence&gt;0,tostring(observed_tool),"Not tracked"))
+| eval Printer=host, Print=coalesce(trim(confirmed_name),trim(print_name),"Unnamed print"), Layers=coalesce(final_layers,current_layers,declared_layers), Progress=if(Result="FINISH","100%",if(isnull(current_progress),"-",tostring(round(current_progress,1))."%")), Duration=tostring(coalesce(final_duration,floor(max(0,end_epoch-start_epoch))),"duration"), Pauses=coalesce(final_pauses,if(job_key!="legacy",observed_pauses,null())), StartObserved=case(start_observed="true","Yes",start_observed="false","No",true(),"Unknown"), AMSSwitches=if(isnotnull(final_ams),tostring(final_ams),if(ams_evidence&gt;0,tostring(observed_ams),"Not tracked")), ToolSwitches=if(isnotnull(final_tool),tostring(final_tool),if(tool_evidence&gt;0,tostring(observed_tool),"Not tracked"))
 | eval Started=strftime(start_epoch,"%Y-%m-%d %H:%M:%S"), LastSeen=strftime(last_seen,"%Y-%m-%d %H:%M:%S"), Finished=if(Result IN ("FINISH","FAILED","FINISH (no summary)","FAILED (no summary)"),strftime(end_epoch,"%Y-%m-%d %H:%M:%S"),"-"), window_start=floor(start_epoch), window_end=if(live=1,"now",tostring(ceil(end_epoch)+1))
-| sort 0 - live - start_epoch - end_epoch
+| where $show_partial|s$="all" OR terminal_rank&gt;=2 OR start_epoch=newest_start
+| sort 0 - live - start_epoch - terminal_rank - end_epoch
+| dedup host observation_key
 | eval start_epoch=printf("%.3f",start_epoch), end_epoch=if(live=1,"0",printf("%.3f",end_epoch))
 | table Started Finished LastSeen Printer Print Result Progress Layers Duration Pauses StartObserved AMSSwitches ToolSwitches job_key start_epoch end_epoch window_start window_end
 </query>

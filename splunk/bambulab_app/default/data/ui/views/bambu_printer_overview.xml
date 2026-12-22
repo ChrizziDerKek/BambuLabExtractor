@@ -1,6 +1,18 @@
 <form version="1.1" theme="light" stylesheet="hide_edit.css" script="bambu_colors.js">
   <label>Printer Overview</label>
   <description>Latest observed printer state, X2D tool temperatures, job progress, AMS and device health. Missing samples are shown as gaps. Last-seen time is shown because the printer or collector may be offline.</description>
+  <search id="bambu_latest_telemetry">
+    <query>
+index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
+| sort 1 - _time
+| eval LayerCount=case(state="IDLE" OR isnull(layers) OR layers&lt;=0 OR isnull(layer) OR layer&lt;0 OR layer&gt;layers,"—",state IN ("PREPARE","SLICING","INIT") AND layer=layers AND coalesce(progress_pct,0)=0,"—",true(),printf("%d/%d",layer,layers)), last_report=strftime(_time,"%Y-%m-%d %H:%M:%S")
+| table state progress_pct LayerCount remaining_min last_report
+    </query>
+    <earliest>$period.earliest$</earliest>
+    <latest>$period.latest$</latest>
+    <refresh>30s</refresh>
+    <refreshType>delay</refreshType>
+  </search>
   <fieldset submitButton="false">
     <input type="time" token="period">
       <label>Time range</label>
@@ -25,15 +37,8 @@
     <panel>
       <single>
         <title>Last observed state</title>
-        <search>
-          <query>
-index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
-| sort 0 - _time
-| head 1
-| table state
-</query>
-          <earliest>$period.earliest$</earliest>
-          <latest>$period.latest$</latest>
+        <search base="bambu_latest_telemetry">
+          <query>| table state</query>
         </search>
         <option name="drilldown">none</option>
         <option name="showTrendIndicator">0</option>
@@ -43,15 +48,19 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:tele
     <panel>
       <single>
         <title>Print progress (%)</title>
-        <search>
-          <query>
-index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
-| sort 0 - _time
-| head 1
-| table progress_pct
-</query>
-          <earliest>$period.earliest$</earliest>
-          <latest>$period.latest$</latest>
+        <search base="bambu_latest_telemetry">
+          <query>| table progress_pct</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="showTrendIndicator">0</option>
+        <option name="showSparkline">0</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Layer / total</title>
+        <search base="bambu_latest_telemetry">
+          <query>| table LayerCount</query>
         </search>
         <option name="drilldown">none</option>
         <option name="showTrendIndicator">0</option>
@@ -61,15 +70,8 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:tele
     <panel>
       <single>
         <title>Remaining time (min)</title>
-        <search>
-          <query>
-index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
-| sort 0 - _time
-| head 1
-| table remaining_min
-</query>
-          <earliest>$period.earliest$</earliest>
-          <latest>$period.latest$</latest>
+        <search base="bambu_latest_telemetry">
+          <query>| table remaining_min</query>
         </search>
         <option name="drilldown">none</option>
         <option name="showTrendIndicator">0</option>
@@ -79,16 +81,8 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:tele
     <panel>
       <single>
         <title>Latest telemetry sample</title>
-        <search>
-          <query>
-index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:telemetry"
-| sort 0 - _time
-| head 1
-| eval last_report=strftime(_time,"%Y-%m-%d %H:%M:%S")
-| table last_report
-</query>
-          <earliest>$period.earliest$</earliest>
-          <latest>$period.latest$</latest>
+        <search base="bambu_latest_telemetry">
+          <query>| table last_report</query>
         </search>
         <option name="drilldown">none</option>
         <option name="showTrendIndicator">0</option>
@@ -211,22 +205,38 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:tele
   <row>
     <panel>
       <table id="bambu_overview_inventory">
-        <title>AMS - latest slot inventory</title>
+        <title>AMS · estimated inventory and reported range (up to 24 h)</title>
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
-| sort 0 - _time
-| dedup host ams_id
-| eval slot=split("1,2,3,4",",")
-| mvexpand slot
-| eval material=case(slot="1",slot1_material,slot="2",slot2_material,slot="3",slot3_material,slot="4",slot4_material), type=case(slot="1",slot1_sub_brand,slot="2",slot2_sub_brand,slot="3",slot3_sub_brand,slot="4",slot4_sub_brand), remain=case(slot="1",slot1_remaining_pct,slot="2",slot2_remaining_pct,slot="3",slot3_remaining_pct,slot="4",slot4_remaining_pct), rgba=case(slot="1",slot1_rgba,slot="2",slot2_rgba,slot="3",slot3_rgba,slot="4",slot4_rgba)
-| eval color=if(len(rgba)&gt;=6,"#".substr(rgba,1,6),null()), material=coalesce(material,"Unknown / empty"), last_seen=strftime(_time,"%Y-%m-%d %H:%M:%S")
-| sort 0 ams_id slot
-| table ams_id slot material type color remain last_seen
-| rename ams_id AS AMS slot AS Slot material AS Material type AS Type color AS "Color (RGB)" remain AS "Remaining (%)" last_seen AS "Last seen"
+| fields _time host ams_id slot*_material slot*_rgba slot*_sub_brand slot*_remaining_pct slot*_weight_raw humidity_pct temp_c
+| eventstats max(_time) AS asof by host ams_id
+| where _time&gt;=asof-86400
+| eval Slot=split("1,2,3,4",",")
+| mvexpand Slot
+| eval Material=case(Slot="1",slot1_material,Slot="2",slot2_material,Slot="3",slot3_material,Slot="4",slot4_material), Product=case(Slot="1",slot1_sub_brand,Slot="2",slot2_sub_brand,Slot="3",slot3_sub_brand,Slot="4",slot4_sub_brand), remain=tonumber(case(Slot="1",slot1_remaining_pct,Slot="2",slot2_remaining_pct,Slot="3",slot3_remaining_pct,Slot="4",slot4_remaining_pct)), rgba=upper(case(Slot="1",slot1_rgba,Slot="2",slot2_rgba,Slot="3",slot3_rgba,Slot="4",slot4_rgba)), nominal=tonumber(case(Slot="1",slot1_weight_raw,Slot="2",slot2_weight_raw,Slot="3",slot3_weight_raw,Slot="4",slot4_weight_raw))
+| eval Color=if((len(rgba)=6 OR len(rgba)=8) AND rgba=replace(rgba,"[^0-9A-F]",""),"#".substr(rgba,1,6),null()), Printer=host, AMS=tonumber(ams_id)+1
+| eval pct=if(remain&gt;=0 AND remain&lt;=100 AND (isnotnull(Material) OR isnotnull(Color)),remain,null()), capacity=if(nominal&gt;0 AND nominal&lt;=10000,nominal,null())
+| eval profile=coalesce(Material,"?")."|".coalesce(Product,"?")."|".coalesce(rgba,"?")."|".coalesce(tostring(capacity),"?")
+| sort 0 host ams_id Slot - _time
+| streamstats current=f window=1 global=f last(profile) AS newer by host ams_id Slot
+| eval changed=if(isnotnull(newer) AND newer!=profile,1,0)
+| streamstats sum(changed) AS segments by host ams_id Slot
+| where segments=0
+| eventstats count(pct) AS n_readings min(pct) AS low_pct max(pct) AS high_pct by host ams_id Slot
+| where _time=asof
+| dedup host ams_id Slot
+| eval grams=if(isnotnull(capacity) AND isnotnull(pct),round(capacity*pct/100),null()), spread=case(isnull(low_pct),"—",low_pct=high_pct,printf("%g%%",low_pct),true(),printf("%g–%g%%",low_pct,high_pct))
+| eval gram_range=case(isnull(capacity) OR isnull(low_pct),"—",low_pct=high_pct,printf("%.0f",capacity*low_pct/100),true(),printf("%.0f–%.0f",capacity*low_pct/100,capacity*high_pct/100))
+| eval Material=coalesce(Material,"Unknown / empty"), Product=coalesce(Product,"—"), Color=coalesce(Color,"—"), "AMS (%)"=if(isnull(pct),"—",printf("%g",pct)), "Est. left (g)"=if(isnull(grams),"—",printf("%.0f",grams)), "Reported range"=spread, "Est. range (g)"=gram_range, "Last seen"=strftime(_time,"%Y-%m-%d %H:%M:%S"), "Sample age"=tostring(floor(max(0,now()-_time)),"duration")
+| sort 0 Printer AMS Slot
+| rename Color AS "Color (RGB)" Product AS Type
+| table AMS Slot Material Type "Color (RGB)" "AMS (%)" "Est. left (g)" "Reported range" "Last seen"
 </query>
           <earliest>$period.earliest$</earliest>
           <latest>$period.latest$</latest>
+          <refresh>60s</refresh>
+          <refreshType>delay</refreshType>
         </search>
         <option name="drilldown">none</option>
       </table>
@@ -242,6 +252,7 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
 | sort 0 - _time
 | dedup host ams_id
 | eval last_seen=strftime(_time,"%Y-%m-%d %H:%M:%S")
+| eval ams_id=tonumber(ams_id)+1
 | table ams_id temp_c humidity_pct humidity_level dry_remaining_min last_seen
 | rename ams_id AS AMS temp_c AS "Temperature (°C)" humidity_pct AS "Humidity (%)" humidity_level AS "Humidity level" dry_remaining_min AS "Drying remaining (min)" last_seen AS "Last seen"
 </query>
@@ -257,6 +268,7 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
         <search>
           <query>
 index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
+| eval ams_id="AMS ".(tonumber(ams_id)+1)
 | timechart fixedrange=f bins=240 avg(humidity_pct) by ams_id limit=0 useother=f usenull=f
 </query>
           <earliest>$period.earliest$</earliest>
