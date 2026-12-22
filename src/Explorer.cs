@@ -144,7 +144,7 @@ internal sealed class Explorer : IDisposable
         Console.WriteLine($"Local  {projectedCount} events, {bytes:N0} B of HEC JSON, {reserved:N0} B including overhead");
         Console.WriteLine($"Splunk 0 B sent. Skipped {limited} lines due to the local file size limit.");
         if (count == 0)
-            Console.Error.WriteLine("No data received. Check that the printer is online, try during a print or set BAMBU_SNAPSHOT=1.");
+            Console.Error.WriteLine("No data received. Check that the printer is online, try during a print and verify that the cloud accepts status requests.");
     }
 
     public static async Task Replay(string path, Settings cfg, CancellationToken ct)

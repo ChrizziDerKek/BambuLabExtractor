@@ -10,7 +10,8 @@ budget:
 
 bambu:
   includeNames: false
-  requestSnapshot: false
+  requestSnapshot: false # Legacy connect-only request when periodic requests are disabled.
+  snapshotIntervalSeconds: 300 # 0 disables periodic requests and the silence watchdog.
 
 # The local K3s deployment helper sets the hostname selector automatically.
 # For a manual installation or a registry image, configure this as needed.

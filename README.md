@@ -28,7 +28,7 @@ Designed for continuous operation, it works across networks while keeping Bambu 
 - Dedicated reported filament-source changes, active-tool switches and raw extruder assignment transitions, captured before telemetry sampling.
 - Job-level correlation and an interactive Splunk drilldown with a chronological status, HMS, filament and tool timeline.
 - Persistent, configurable daily ingestion budget. Defaults to 250 decimal MB and supports a maximum of 300 MB per day.
-- Automatic MQTT reconnection, bounded in-memory processing and Kubernetes deployment with a persistent budget.
+- Periodic read-only status requests, a rate-limited silence watchdog, automatic MQTT reconnection, bounded in-memory processing and Kubernetes deployment with a persistent budget.
 - Local exploration and replay tools for examining unfamiliar firmware messages without sending them to Splunk.
 
 ## Architecture
@@ -43,7 +43,7 @@ flowchart LR
     I --> D["Splunk app"]
 ```
 
-The collector subscribes to linked printer reports. It merges partial updates, emits changes and samples selected telemetry. Authentication and MQTT use Bambu Cloud. The collector never sends print-control commands. An optional one-time status request is disabled by default.
+The collector subscribes to linked printer reports. It merges partial updates, emits changes and samples selected telemetry. Authentication and MQTT use Bambu Cloud. The collector never sends print-control commands. Since 0.3.2, the collector also sends a read-only `pushing.pushall` status request on connection and every five minutes by default. This is separate from the MQTT keepalive, which only checks broker connectivity. The request uses an unofficial protocol; behavior depends on firmware and cloud permissions. If all linked printers remain silent over two consecutive request intervals, the collector refreshes its MQTT subscription (at most once every 30 minutes from the silence watchdog). Offline printers do not require manual intervention; a single silent printer does not force a refresh while another printer is reporting. Requests and watchdog diagnostics are not forwarded to HEC; responses use the existing projection, sampling and budget rules. Set `BAMBU_SNAPSHOT_INTERVAL_SECONDS=0` or Helm `bambu.snapshotIntervalSeconds: 0` to restore passive collection and disable this watchdog. Supported positive intervals are 300–3600 seconds. The legacy `BAMBU_SNAPSHOT=1` / `bambu.requestSnapshot: true` only enables a rate-limited connect-time request when periodic requests are disabled.
 
 ## Quick start
 
@@ -147,7 +147,7 @@ Events are indexed under source `bambu-cloud` and a pseudonymous printer host. T
 
 A new observation has a random `job_id`. Related events carry that ID until the terminal report, including status, error and filament events. Since collector 0.3.1, the first active status also emits a `bambu:job` event with `job_event=start`; a subsequently reported name may emit `job_event=update`. A terminal FINISH or FAILED status emits `job_event=end` with the same ID and an outcome. These are append-only events; the Print Jobs dashboard consolidates them into one row per observation and reads the latest observed telemetry. It refreshes after 30 seconds; reload a live detail view to see newer data.
 
-A reconnect closes the old observation with `job_event=interrupted` at its last observed timestamp when the next connection delivers a report. An active status ending without a terminal result is also marked interrupted. A new connection starts a fresh observation. Job state is not persisted across process restarts; an open observation with no recent data is labeled accordingly after five minutes, or inferred to be interrupted when a newer observation is seen. This does not imply the physical print failed. There is no assumption that a partially observed print started when the collector connected. Legacy completion-only events and job-ID telemetry remain supported. Historical success rates and filament accounting exclude start, update and interruption events.
+A reconnect closes the old observation with `job_event=interrupted` at its last observed timestamp when the next connection delivers a report. An active status ending without a terminal result is also marked interrupted. A new connection starts a fresh observation. Job state is not persisted across process restarts; an open observation with no recent data is labeled accordingly after five minutes, or inferred to be interrupted when a newer observation is seen. This does not imply the physical print failed. There is no assumption that a partially observed print started when the collector connected. Legacy completion-only events and job-ID telemetry remain supported. Historical success rates and filament accounting exclude start, update and interruption events. A prolonged reporting gap cannot be backfilled by requesting a new snapshot: changes and exact completion times that were never reported are unknown.
 
 Filament events distinguish initial observations, load/unload reports, selection of a different source (including a selection after an unload), active-tool switches and raw assignment changes. Conventional AMS tray numbers are displayed as unit/slot labels when applicable; 254 represents the reported external spool and 255 a missing tray selection in the commonly documented mapping. Per-extruder assignment words are retained as raw evidence because X2D routing needs further real-print validation. Target assignments do not prove a completed filament change. Slot material and color, when present, come from the last observed inventory. Filament consumption in grams cannot be inferred reliably from rounded spool percentages.
 
@@ -158,6 +158,10 @@ index=bambulab_data source="bambu-cloud"
 | stats count latest(_time) as last_seen by host sourcetype
 | convert ctime(last_seen)
 ```
+
+## Troubleshooting stale printer status
+
+The status request log confirms that a request was published, not that the printer received it. A healthy MQTT socket alone does not imply fresh telemetry. During an active print, leave Bambu Handy and Studio closed and check that reports continue to arrive. For Kubernetes, inspect `kubectl logs -n default deployment/bambulab-extractor --since=30m --timestamps`. If every request interval is silent, check printer/cloud connectivity and HEC delivery errors. A disconnected or powered-off printer is expected to be silent. The collector continues running and retries automatically. Do not treat the last displayed state as current if the last report is stale.
 
 ## Ingestion budget and sampling
 

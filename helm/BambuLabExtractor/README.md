@@ -21,8 +21,8 @@ Run upgrades between prints. Use a copy of your existing values when upgrading, 
 On a single K3s node with Docker, you can import the image locally.
 
 ```bash
-docker build -t bambulab-extractor:0.3.1 .
-docker image save bambulab-extractor:0.3.1 | sudo k3s ctr images import -
+docker build -t bambulab-extractor:0.3.2 .
+docker image save bambulab-extractor:0.3.2 | sudo k3s ctr images import -
 ```
 
 With the default `image.pullPolicy=Never`, the image must be available on every eligible node. To use a registry, build and push the image to your own repository. Add `--set-string image.repository=registry.example.org/team/bambulab-extractor --set image.pullPolicy=IfNotPresent` to the installation command. If needed, use `--set 'imagePullSecrets[0].name=regcred'` to reference an existing registry Secret. Give each new build a new tag and set `image.tag`. If you leave the tag empty, the chart uses its `appVersion`. For a multi-node local-image installation, use `nodeSelector.kubernetes.io/hostname` in your local values to pin the pod to the node with the imported image, or import the image on each eligible node.
@@ -56,7 +56,7 @@ Only the collector mounts the two keys. Helm values contain only the Secret name
 
 **Reuse an existing budget** — If the previous manifests are already running, stop the old collector first. Add `--set-string persistence.existingClaim=bambu-budget` to the Helm command below and keep the original time zone so the new pod uses the same counter. First verify that the claim is in the correct namespace and contains the database.
 
-Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.3.1.tgz`.
+Replace the example URL with your Splunk endpoint and set the time zone to match your Splunk instance before initializing the database. To use the packaged chart, replace `./helm/BambuLabExtractor` with `./bambulab-extractor-0.3.2.tgz`.
 
 ```bash
 helm upgrade --install bambulab-extractor ./helm/BambuLabExtractor \
@@ -77,7 +77,8 @@ Supply your custom values on each upgrade or keep them in a local file and use `
 | `splunk.skipTlsVerify` | `false` | Explicitly disable certificate verification for HEC only. A trusted certificate is recommended. |
 | `bambu.printer` | empty | All linked printers or a single alias shown at sign-in, such as `bbl-0123456789ab`. |
 | `bambu.includeNames` | `false` | Include print job names in status and job events. |
-| `bambu.requestSnapshot` | `false` | Request a status report when the collector connects. |
+| `bambu.requestSnapshot` | `false` | Legacy connect-only status request if periodic requests are disabled. |
+| `bambu.snapshotIntervalSeconds` | `300` | Periodic read-only status requests (300–3600 seconds); 0 disables periodic requests and silence-triggered reconnects. |
 | `nodeSelector` | `{}` | Optional node labels used to schedule the pod. For a locally imported image, select the node that holds it. |
 | `existingSecret` | `bambu-tokens` | Name of the Secret containing `cloud.token` and `hec.token`. |
 | `persistence.existingClaim` | empty | If set, the chart uses the existing claim and skips claim creation. |

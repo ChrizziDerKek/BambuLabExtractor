@@ -23,7 +23,8 @@ budget:
 bambu:
   printer: "" # Leave empty for all linked printers or specify a bbl alias.
   includeNames: false
-  requestSnapshot: false
+  requestSnapshot: false # Legacy connect-only request when periodic requests are disabled.
+  snapshotIntervalSeconds: 300 # 0 disables periodic requests and the silence watchdog.
 
 persistence:
   # An existing claim takes the place of the claim the chart would create.

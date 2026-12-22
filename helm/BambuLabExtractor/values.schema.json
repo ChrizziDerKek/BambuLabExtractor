@@ -53,11 +53,12 @@
     "bambu": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["printer", "includeNames", "requestSnapshot"],
+      "required": ["printer", "includeNames", "requestSnapshot", "snapshotIntervalSeconds"],
       "properties": {
         "printer": { "type": "string", "pattern": "^([A-Za-z0-9_-]{4,64})?$" },
         "includeNames": { "type": "boolean" },
-        "requestSnapshot": { "type": "boolean" }
+        "requestSnapshot": { "type": "boolean" },
+        "snapshotIntervalSeconds": { "anyOf": [{ "const": 0 }, { "type": "integer", "minimum": 300, "maximum": 3600 }] }
       }
     },
     "persistence": {

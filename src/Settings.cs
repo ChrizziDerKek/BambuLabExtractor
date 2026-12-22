@@ -5,7 +5,7 @@ namespace BambuLabExtractor;
 
 class OperatorError(string message) : Exception(message);
 
-record Settings(string DirectoryPath, string SessionFile, string Index, TimeZoneInfo Zone, long Limit, string? PrinterFilter, bool IncludeNames, bool RequestSnapshot, bool SkipHecTlsVerify)
+record Settings(string DirectoryPath, string SessionFile, string Index, TimeZoneInfo Zone, long Limit, string? PrinterFilter, bool IncludeNames, bool RequestSnapshot, bool SkipHecTlsVerify, int SnapshotIntervalSeconds = 300)
 {
     public string Database => Path.Combine(DirectoryPath, "budget.sqlite3");
 
@@ -24,9 +24,11 @@ record Settings(string DirectoryPath, string SessionFile, string Index, TimeZone
             throw new OperatorError("BAMBU_INDEX contains an invalid index name.");
         if (!int.TryParse(Env("BAMBU_DAILY_MB") ?? "250", NumberStyles.None, CultureInfo.InvariantCulture, out int limit) || limit is < 1 or > 300)
             throw new OperatorError("BAMBU_DAILY_MB must be between 1 and 300.");
+        if (!int.TryParse(Env("BAMBU_SNAPSHOT_INTERVAL_SECONDS") ?? "300", NumberStyles.None, CultureInfo.InvariantCulture, out int snapshotInterval) || (snapshotInterval != 0 && snapshotInterval is < 300 or > 3600))
+            throw new OperatorError("BAMBU_SNAPSHOT_INTERVAL_SECONDS must be 0 (disabled) or between 300 and 3600.");
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(Env("BAMBU_DAY_ZONE") ?? "UTC", out TimeZoneInfo? zone))
             throw new OperatorError("BAMBU_DAY_ZONE specifies an unknown time zone.");
-        return new(dir, Path.GetFullPath(Env("BAMBU_TOKEN_FILE") ?? Path.Combine(dir, "cloud.token")), index, zone, limit * 1_000_000L, Env("BAMBU_PRINTER"), Flag("BAMBU_INCLUDE_NAMES"), Flag("BAMBU_SNAPSHOT"), Flag("SPLUNK_HEC_SKIP_TLS_VERIFY"));
+        return new(dir, Path.GetFullPath(Env("BAMBU_TOKEN_FILE") ?? Path.Combine(dir, "cloud.token")), index, zone, limit * 1_000_000L, Env("BAMBU_PRINTER"), Flag("BAMBU_INCLUDE_NAMES"), Flag("BAMBU_SNAPSHOT"), Flag("SPLUNK_HEC_SKIP_TLS_VERIFY"), snapshotInterval);
     }
 
     public static Uri HecEndpoint()

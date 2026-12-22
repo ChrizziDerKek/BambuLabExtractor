@@ -106,7 +106,9 @@ static async Task Live(string command, Settings settings, string[] args, Cancell
         Console.WriteLine("Session saved locally. Protect this file like a password.");
         return;
     }
-    if (settings.RequestSnapshot)
+    if (settings.SnapshotIntervalSeconds > 0)
+        Console.WriteLine($"Periodic printer status requests enabled: every {settings.SnapshotIntervalSeconds} seconds.");
+    else if (settings.RequestSnapshot)
         Console.WriteLine("A one-time printer status request is enabled on connection.");
     if (command == "explore")
     {
@@ -116,7 +118,7 @@ static async Task Live(string command, Settings settings, string[] args, Cancell
         Console.WriteLine($"Explorer started for {minutes} min. Press Ctrl+C to stop.");
         try
         {
-            await Feed.Run(username, token, devices, settings.RequestSnapshot, sample.Receive, window.Token);
+            await Feed.Run(username, token, devices, settings.RequestSnapshot, sample.Receive, window.Token, settings.SnapshotIntervalSeconds);
         }
         catch (OperationCanceledException) when (window.IsCancellationRequested)
         {
@@ -176,7 +178,7 @@ static async Task Collect(Settings settings, string username, string token, Prin
     DateTimeOffset nextCheck = DateTimeOffset.MinValue;
     long invalid = 0;
     Console.WriteLine($"HEC enabled. Daily budget of {ledger.Limit:N0} B with {ledger.Used(DateTimeOffset.UtcNow):N0} B reserved ({settings.Zone.Id}).");
-    await Feed.Run(username, token, devices, settings.RequestSnapshot, Receive, ct);
+    await Feed.Run(username, token, devices, settings.RequestSnapshot, Receive, ct, settings.SnapshotIntervalSeconds);
 
     async Task Receive(Frame frame, CancellationToken cancel)
     {
@@ -205,7 +207,7 @@ static async Task Collect(Settings settings, string username, string token, Prin
 }
 
 static void Help() => Console.WriteLine("""
-    BambuLabExtractor 0.3.1   ·   X2D and AMS 2 Pro
+    BambuLabExtractor 0.3.2   ·   X2D and AMS 2 Pro
     demo                      Simulate data volume offline
     explore [minutes] [--raw] Monitor cloud reports and save locally (default 5 min)
     replay <file.ndjson>      Analyze a recording offline
