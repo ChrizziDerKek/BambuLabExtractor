@@ -1,23 +1,28 @@
-<p align="center">
-  <img src="splunk/bambulab_app/static/appIcon_2x.png" width="72" alt="BambuLabExtractor logo">
-</p>
-
 <h1 align="center">BambuLabExtractor</h1>
 
-<p align="center">Turn your Bambu Lab printer into a source of actionable Splunk telemetry.</p>
+<p align="center">Monitor your Bambu Lab printer in Splunk and review filament changes, pauses and errors on a timeline.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white" alt=".NET 8">
-  <img src="https://img.shields.io/badge/Kubernetes-Helm-326CE5?logo=kubernetes&logoColor=white" alt="Kubernetes and Helm">
-  <img src="https://img.shields.io/badge/Splunk-HEC-000000?logo=splunk&logoColor=white" alt="Splunk HEC">
+  <img src="https://img.shields.io/badge/.NET-8.0-512BD4" alt=".NET 8">
+  <img src="https://img.shields.io/badge/Kubernetes-Helm-326CE5" alt="Kubernetes and Helm">
+  <img src="https://img.shields.io/badge/Splunk-HEC-333333" alt="Splunk HEC">
   <img src="https://img.shields.io/badge/status-experimental-E9A23B" alt="Experimental">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-167D65" alt="MIT License"></a>
 </p>
 
-BambuLabExtractor is a lightweight .NET 8 collector for Bambu Cloud printer status reports. It sends selected, structured events to the Splunk HTTP Event Collector (HEC) and includes a Splunk app for monitoring printers, reviewing print jobs and investigating what happened during a print.
+BambuLabExtractor collects printer status reports from Bambu Cloud and sends selected events to the Splunk HTTP Event Collector (HEC). The included [Splunk dashboards](#splunk-dashboards) show the current printer state and let you investigate individual print jobs.
 
-Designed for continuous operation, it works across networks while keeping Bambu Cloud connectivity intact. The collector does not need the printer's local IP address or an inbound port.
+The .NET 8 collector runs continuously, even when your printer and server are on different networks. The printer keeps its existing cloud connection. You can run the collector without opening an inbound port or knowing the printer's local IP address.
 
-> **Compatibility:** Developed and tested with the Bambu Lab X2D and AMS 2 Pro. Other cloud-connected models may expose similar fields. Compatibility with every model or firmware version is not guaranteed. This project is independent of Bambu Lab and uses an unofficial cloud protocol.
+> **Independent project**
+>
+> BambuLabExtractor is an unofficial community project. It is not affiliated with, endorsed by or sponsored by Bambu Lab or Splunk.
+>
+> The collector uses an unofficial Bambu Cloud protocol to monitor printer status. It requests status updates and sends no print-control commands. Only monitor printers you are authorized to access and follow the applicable service terms and usage limits.
+
+**Compatibility**
+
+Tested with the Bambu Lab X2D and AMS 2 Pro. Other models and firmware versions may report different fields. Changes to the cloud service may affect compatibility.
 
 ## Features
 
@@ -43,25 +48,31 @@ flowchart LR
     I --> D["Splunk app"]
 ```
 
-The collector subscribes to linked printer reports. It merges partial updates, emits changes and samples selected telemetry. Authentication and MQTT use Bambu Cloud. The collector never sends print-control commands. Since 0.3.2, the collector also sends a read-only `pushing.pushall` status request on connection and every five minutes by default. This is separate from the MQTT keepalive, which only checks broker connectivity. The request uses an unofficial protocol; behavior depends on firmware and cloud permissions. If all linked printers remain silent over two consecutive request intervals, the collector refreshes its MQTT subscription (at most once every 30 minutes from the silence watchdog). Offline printers do not require manual intervention; a single silent printer does not force a refresh while another printer is reporting. Requests and watchdog diagnostics are not forwarded to HEC; responses use the existing projection, sampling and budget rules. Set `BAMBU_SNAPSHOT_INTERVAL_SECONDS=0` or Helm `bambu.snapshotIntervalSeconds: 0` to restore passive collection and disable this watchdog. Supported positive intervals are 300–3600 seconds. The legacy `BAMBU_SNAPSHOT=1` / `bambu.requestSnapshot: true` only enables a rate-limited connect-time request when periodic requests are disabled.
+The collector subscribes to linked printer reports. It merges partial updates, emits changes and samples selected telemetry. Authentication and MQTT use Bambu Cloud. The collector never sends print-control commands. Since 0.3.2, the collector also sends a read-only `pushing.pushall` status request on connection and every five minutes by default. This is separate from the MQTT keepalive, which only checks broker connectivity.
+
+The response depends on the printer firmware and cloud permissions. If all linked printers remain silent over two consecutive request intervals, the collector refreshes its MQTT subscription (at most once every 30 minutes from the silence watchdog). A single silent printer does not trigger a refresh while another printer is reporting. Offline printers require no manual intervention.
+
+The collector applies the usual projection, sampling and budget rules to responses. It keeps requests and watchdog diagnostics out of HEC.
+
+Set `BAMBU_SNAPSHOT_INTERVAL_SECONDS=0` or Helm `bambu.snapshotIntervalSeconds: 0` to restore passive collection and disable this watchdog. Supported positive intervals are 300–3600 seconds. The legacy `BAMBU_SNAPSHOT=1` / `bambu.requestSnapshot: true` only enables a rate-limited connect-time request when periodic requests are disabled.
 
 ## Quick start
 
 ### 1. Prepare Splunk
 
-Install the included app in Splunk Enterprise. Package it locally from the repository root:
+From the repository root, package the included app for Splunk Enterprise.
 
 ```bash
 tar -C splunk -czf bambulab_app.tgz bambulab_app
 ```
 
-In Splunk Web, open **Apps → Manage Apps → Install app from file**, select the archive and install it. For an existing installation, use the upgrade option and retain your local configuration. The app includes the default `bambulab_data` index, search-time JSON field extraction and Classic (Simple XML) dashboards. Review index retention and storage settings for your instance.
+In Splunk Web, open **Apps → Manage Apps → Install app from file**, select the archive and install it. For an existing installation, use the upgrade option and retain your local configuration. The app includes the default `bambulab_data` index, search-time JSON field extraction, the X2D Live view in Dashboard Studio and five Classic (Simple XML) dashboards. Review index retention and storage settings for your instance.
 
 Enable HTTP Event Collector in **Settings → Data Inputs → HTTP Event Collector**, then create a token that permits writes to `bambulab_data`. Leave indexer acknowledgment disabled for this token. Keep the token private. The example HTTPS endpoint is `https://splunk.example.org:8088/services/collector/event`.
 
 ### 2. Sign in and test locally
 
-Install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). Clone the repository and build from its root:
+Install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). Clone the repository, build the collector and sign in.
 
 ```bash
 git clone https://github.com/ChrizziDerKek/BambuLabExtractor.git
@@ -73,7 +84,7 @@ dotnet run --project src -c Release --no-build -- login
 
 Enter your Bambu account email, password and any requested verification code in the terminal. The access token is stored in `.bambu/cloud.token`. Your password is not stored.
 
-For a new local budget, run `dotnet run --project src -c Release --no-build -- init` once. Set the HEC URL and verify connectivity using your token at the hidden prompt:
+For a new local budget, run `dotnet run --project src -c Release --no-build -- init` once. Set the HEC URL and verify connectivity by entering your token at the hidden prompt.
 
 ```bash
 export SPLUNK_HEC_URL="https://splunk.example.org:8088/services/collector/event"
@@ -86,7 +97,7 @@ On Windows Command Prompt use `set "SPLUNK_HEC_URL=https://splunk.example.org:80
 
 The included [deployment helper](scripts/deploy-k3s.sh) builds the image on the selected K3s node, imports it into containerd, reuses an existing Secret or creates one from token files, and installs or upgrades the Helm release. Docker, K3s, Helm and kubectl must be available on that node.
 
-A typical deployment directory looks like this:
+The following example keeps the Git checkout, local configuration and secrets under `/k3s/bambulab`.
 
 ```text
 /k3s/bambulab/
@@ -122,11 +133,12 @@ For subsequent updates, update the source checkout and rerun the helper from the
 
 | Dashboard | Description |
 | --- | --- |
+| **X2D Live** | A visual overview of the X2D and AMS 2 Pro with print progress, layer counts, temperatures, lighting, the active slot, spool colors and estimated filament levels. |
 | **Printer Overview** | Current printer status, tool temperatures, progress, AMS inventory and device health. |
 | **Print Jobs** | A filterable, automatically refreshed table of running, completed and interrupted observations. Click any row to open its technical details. |
 | **Print Job Details** | Temperatures, layers, progress, fans and AMS readings for the selected observation, plus an event timeline. |
 | **Print History and Usage** | Historical completed-job outcomes, duration, pauses, HMS activity and actual licensed ingestion. |
-| **Filament Overview** | Latest reported AMS inventory, RGB color chips, remaining percentage history and recorded filament selection time. |
+| **Filament Overview** | AMS inventory, color codes, reported percentages, estimated grams remaining and time selected for each filament. |
 
 The job details timeline distinguishes **reported AMS source changes**, **active tool switches**, **raw per-extruder assignment changes**, and **HMS additions and resolutions**. Older events are supported through a printer and time-window fallback. Their sampled tray changes are marked as inferred and may miss short transitions.
 
@@ -145,13 +157,17 @@ Events are indexed under source `bambu-cloud` and a pseudonymous printer host. T
 | `bambu:job` | Observation start, occasional name update, completion/failure or interruption summary and job counters |
 | `bambu:test` | Single synthetic HEC connectivity check |
 
-A new observation has a random `job_id`. Related events carry that ID until the terminal report, including status, error and filament events. Since collector 0.3.1, the first active status also emits a `bambu:job` event with `job_event=start`; a subsequently reported name may emit `job_event=update`. A terminal FINISH or FAILED status emits `job_event=end` with the same ID and an outcome. These are append-only events; the Print Jobs dashboard consolidates them into one row per observation and reads the latest observed telemetry. It refreshes after 30 seconds; reload a live detail view to see newer data.
+A new observation has a random `job_id`. Related events carry that ID until the terminal report, including status, error and filament events. Since collector 0.3.1, the first active status also emits a `bambu:job` event with `job_event=start`. A name reported later may trigger `job_event=update`. A terminal FINISH or FAILED status emits `job_event=end` with the same ID and an outcome.
 
-A reconnect closes the old observation with `job_event=interrupted` at its last observed timestamp when the next connection delivers a report. An active status ending without a terminal result is also marked interrupted. A new connection starts a fresh observation. Job state is not persisted across process restarts; an open observation with no recent data is labeled accordingly after five minutes, or inferred to be interrupted when a newer observation is seen. This does not imply the physical print failed. There is no assumption that a partially observed print started when the collector connected. Legacy completion-only events and job-ID telemetry remain supported. Historical success rates and filament accounting exclude start, update and interruption events. A prolonged reporting gap cannot be backfilled by requesting a new snapshot: changes and exact completion times that were never reported are unknown.
+The Print Jobs dashboard groups these append-only events into one row per observation and reads the latest observed telemetry. It refreshes every 30 seconds. Reload a live detail view to see newer data.
 
-Filament events distinguish initial observations, load/unload reports, selection of a different source (including a selection after an unload), active-tool switches and raw assignment changes. Conventional AMS tray numbers are displayed as unit/slot labels when applicable; 254 represents the reported external spool and 255 a missing tray selection in the commonly documented mapping. Per-extruder assignment words are retained as raw evidence because X2D routing needs further real-print validation. Target assignments do not prove a completed filament change. Slot material and color, when present, come from the last observed inventory. Filament consumption in grams cannot be inferred reliably from rounded spool percentages.
+A reconnect closes the old observation with `job_event=interrupted` at its last observed timestamp when the next connection delivers a report. An active status ending without a terminal result is also marked interrupted. A new connection starts a fresh observation.
 
-Example verification search:
+Job state does not persist across process restarts. An open observation with no recent data is labeled accordingly after five minutes, or inferred to be interrupted when a newer observation is seen. This does not imply the physical print failed. There is no assumption that a partially observed print started when the collector connected. Legacy completion-only events and job-ID telemetry remain supported. Historical success rates and filament accounting exclude start, update and interruption events. A new snapshot cannot recover changes or exact completion times missed during a reporting gap.
+
+Filament events distinguish initial observations, load/unload reports, selection of a different source (including a selection after an unload), active-tool switches and raw assignment changes. Conventional AMS tray numbers are displayed as unit/slot labels when applicable. The value 254 represents the reported external spool and 255 a missing tray selection in the commonly documented mapping. Per-extruder assignment words are retained as raw evidence because X2D routing needs further real-print validation. Target assignments do not prove a completed filament change. Slot material and color, when present, come from the last observed inventory. Filament consumption in grams cannot be inferred reliably from rounded spool percentages.
+
+Use the following search to check when each printer last reported data.
 
 ```spl
 index=bambulab_data source="bambu-cloud"
@@ -169,7 +185,7 @@ Splunk Free has a shared daily licensing quota. The extractor reserves the seria
 
 Incoming telemetry is sampled approximately every 10 seconds during an observed print, every 15 seconds for five minutes after a recorded completion/failure, and every five minutes at rest, when reports arrive. State changes trigger immediate telemetry samples. Filament-source, active-tool, and assignment transitions are emitted on changed incoming reports rather than waiting for the telemetry interval.
 
-A previous X2D test indexed approximately 54 kB over 25.5 minutes. An offline estimate for 24 hours of printing is available with `dotnet run --project src -c Release -- demo`. Real volume depends on printer activity, firmware and network retries. Check actual licensed bytes using:
+A previous X2D test indexed approximately 54 kB over 25.5 minutes. An offline estimate for 24 hours of printing is available with `dotnet run --project src -c Release -- demo`. Real volume depends on printer activity, firmware and network retries. Use the following search to check the licensed volume for this index.
 
 ```spl
 index=_internal source=*license_usage.log* type=Usage idx=bambulab_data
@@ -195,13 +211,13 @@ Use `dotnet run --project src -- <command>` from the repository root. See `help`
 
 ## Continuous operation and security
 
-- Kubernetes restarts terminated containers. MQTT disconnects trigger reconnect attempts and a new observation, with the old observation closed at its last known timestamp on the next received report. A hard process restart cannot guarantee a terminal event. Turning the printer off does not require the collector to stop; it waits for incoming reports. The last seen timestamp is not an online guarantee.
+- Kubernetes restarts terminated containers. MQTT disconnects trigger reconnect attempts and a new observation, with the old observation closed at its last known timestamp on the next received report. A hard process restart cannot guarantee a terminal event. Turning the printer off does not require the collector to stop. It waits for incoming reports. The last seen timestamp is not an online guarantee.
 - If the cloud session expires or is revoked, run `login` again, update the Secret and restart the deployment. Interactive authentication is supported. Automatic token renewal is not implemented.
 - Data missed while disconnected, or events dropped after failed HEC delivery or budget exhaustion, cannot be recovered automatically.
 - Keep cloud and HEC tokens private. Do not commit `.bambu/`, `secrets/`, local values, or raw captures. Client-side password storage is not required.
-- HTTPS certificate verification is enabled by default. Configure a trusted server certificate for Splunk HEC. `splunk.skipTlsVerify: true` disables HEC server authentication and can expose the token and data to interception; it is intended only for explicitly accepted test or private environments.
+- HTTPS certificate verification is enabled by default. Configure a trusted server certificate for Splunk HEC. `splunk.skipTlsVerify: true` disables HEC server authentication and can expose the token and data to interception. Only use this option in a private or test environment where you accept that risk.
 - Print names are opt-in. Server-side raw printer serials, passwords, cloud tokens and camera credentials are excluded from projected events.
-- Firmware and unofficial cloud protocol changes can affect compatibility. Filament transitions are observations of reported state; they are not direct physical sensor measurements.
+- Firmware and unofficial cloud protocol changes can affect compatibility. Filament transitions reflect reported states and may differ from physical changes at the nozzle.
 
 ## Repository layout
 
@@ -212,6 +228,15 @@ examples/                     Example local settings
 scripts/deploy-k3s.sh          Local-image build and deployment helper
 splunk/bambulab_app/            Installable Splunk app and dashboards
 Dockerfile                     Multi-stage container build
+LICENSE                        MIT License
 ```
 
 Contributions and reports with sanitized examples of new fields are welcome. Never publish raw captures containing credentials or identifying information.
+
+## License
+
+The [MIT License](LICENSE) covers the original code and documentation in this repository, including the collector, Helm chart, deployment scripts and Splunk app.
+
+You may use, modify and distribute the software, including commercially. Keep the copyright and permission notices in all copies or substantial portions of the software.
+
+Third-party software and assets remain subject to their own licenses. The MIT License grants no rights to third-party trademarks or logos and does not authorize access to Bambu Cloud or grant a license to Splunk products.
