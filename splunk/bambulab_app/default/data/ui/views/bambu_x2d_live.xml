@@ -6,7 +6,7 @@
   "title": "X2D Live",
   "description": "Printer and first AMS 2 Pro. The active nozzle and its reported filament source control the highlights; colors, fill estimates, temperatures and lights reflect the latest reported state.",
   "applicationProperties": {
-    "collapseNavigation": true,
+    "collapseNavigation": false,
     "hideEdit": true
   },
   "inputs": {
@@ -939,7 +939,7 @@
   "layout": {
     "options": {
       "submitButton": false,
-      "showTitleAndDescription": false
+      "showTitleAndDescription": true
     },
     "globalInputs": [
       "input_printer"
