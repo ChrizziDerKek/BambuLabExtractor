@@ -108,25 +108,45 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:job"
         <title>Print history</title>
         <search>
           <query>
-index=bambulab_data source="bambu-cloud" sourcetype="bambu:job" host=$printer|s$
-| where (isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED")
+index=bambulab_data source="bambu-cloud" host=$printer|s$ (sourcetype="bambu:job" OR sourcetype="bambu:filament" OR (job_id=* sourcetype="bambu:telemetry"))
+| eval route_assignment=if(sourcetype="bambu:filament" AND channel="extruder" AND tool IN ("left","right") AND isnotnull(to_slot_word_raw),1,0), route_global=if(sourcetype="bambu:filament" AND channel="ams",1,0)
+| eval route_tool=case(route_assignment=1,tool,route_global=1,coalesce(active_nozzle,"legacy"))
+| eventstats max(route_assignment) AS has_route by host job_id
+| eval route_word=if(route_assignment=1,tonumber(to_slot_word_raw),null()), route_dest=case(route_word&gt;=0 AND route_word&lt;=15,route_word,route_word=65279,255,route_word=65280,254,route_assignment=1,-1)
+| eval metadata_tray=case(route_global=1 AND to_tray_raw&gt;=0 AND to_tray_raw&lt;=15,tonumber(to_tray_raw),route_assignment=1 AND route_dest&gt;=0 AND route_dest&lt;=15,route_dest)
+| eventstats values(eval(if(route_global=1,to_material,null()))) AS route_material values(eval(if(route_global=1,to_sub_brand,null()))) AS route_product values(eval(if(route_global=1,upper(to_rgba),null()))) AS route_rgba by host job_id metadata_tray
+| eval route_material=if(mvcount(route_material)=1,mvindex(route_material,0),null()), route_product=if(mvcount(route_product)=1,mvindex(route_product,0),null()), route_rgba=if(mvcount(route_rgba)=1,mvindex(route_rgba,0),null())
+| eval route_previous=case(from_slot_word_raw&gt;=0 AND from_slot_word_raw&lt;=15,tonumber(from_slot_word_raw),from_slot_word_raw=65279,255,from_slot_word_raw=65280,254,isnotnull(from_slot_word_raw),-1)
+| sort 0 host job_id _time
+| streamstats current=f last(eval(if(route_assignment=1 AND route_dest!=255,route_dest,null()))) AS route_last_selected last(eval(if(route_assignment=1 AND route_dest!=255,coalesce(route_material,"Unknown"),null()))) AS route_last_material last(eval(if(route_assignment=1 AND route_dest!=255,coalesce(route_product,"Unknown"),null()))) AS route_last_product last(eval(if(route_assignment=1 AND route_dest!=255,coalesce(route_rgba,"Unknown"),null()))) AS route_last_rgba by host job_id route_tool
+| eval corrected_action=case(route_assignment=1 AND action="assignment_initial","source_initial",route_assignment=1 AND route_dest=-1 AND route_previous!=route_dest,"source_unknown",route_assignment=1 AND route_dest&gt;=0 AND route_previous!=route_dest AND route_dest=255,"source_unloaded",route_assignment=1 AND route_dest&gt;=0 AND route_previous!=route_dest AND route_last_selected&gt;=0 AND route_last_selected!=route_dest,"source_switched",route_assignment=1 AND route_dest&gt;=0 AND route_previous!=route_dest,"source_loaded")
+| where NOT (route_global=1 AND coalesce(has_route,0)=1)
+| eval route_derived=if(isnotnull(corrected_action),1,0), action=coalesce(corrected_action,action), channel=if(route_derived=1,"ams",channel)
+| eval to_tray_raw=if(route_derived=1,route_dest,to_tray_raw), previous_tray_raw=if(route_derived=1,route_previous,previous_tray_raw), from_tray_raw=if(route_derived=1 AND action="source_switched",route_last_selected,from_tray_raw), via_unload=if(route_derived=1 AND action="source_switched",if(route_previous=255,"true","false"),via_unload)
+| eval to_source=if(route_derived=1,case(route_dest=254,"External spool",route_dest=255,"No tray reported",route_dest=-1,"Unknown route",route_dest&gt;=0 AND route_dest&lt;=15,"AMS ".(floor(route_dest/4)+1).", slot ".((route_dest%4)+1)),to_source), from_source=if(route_derived=1 AND action="source_switched",case(route_last_selected=254,"External spool",route_last_selected&gt;=0 AND route_last_selected&lt;=15,"AMS ".(floor(route_last_selected/4)+1).", slot ".((route_last_selected%4)+1)),from_source)
+| eval to_material=if(route_derived=1,route_material,to_material), to_sub_brand=if(route_derived=1,route_product,to_sub_brand), to_rgba=if(route_derived=1,route_rgba,to_rgba), from_material=if(route_derived=1 AND action="source_switched",route_last_material,from_material), from_sub_brand=if(route_derived=1 AND action="source_switched",route_last_product,from_sub_brand), from_rgba=if(route_derived=1 AND action="source_switched",route_last_rgba,from_rgba)
+| eval previous_source=if(route_derived=1,case(route_previous=254,"External spool",route_previous=255,"No tray reported",route_previous=-1,"Unknown route",route_previous&gt;=0 AND route_previous&lt;=15,"AMS ".(floor(route_previous/4)+1).", slot ".((route_previous%4)+1)),previous_source)
+| eval previous_material=if(route_derived=1 AND route_previous=route_last_selected,route_last_material,previous_material), previous_rgba=if(route_derived=1 AND route_previous=route_last_selected,route_last_rgba,previous_rgba)
+| eval ams_switch=if(sourcetype="bambu:filament" AND channel="ams" AND action="source_switched" AND to_tray_raw&gt;=0 AND to_tray_raw&lt;=15 AND (coalesce(from_tray_raw,previous_tray_raw)&gt;=0 AND coalesce(from_tray_raw,previous_tray_raw)&lt;=15),1,0)
+| eventstats sum(ams_switch) AS corrected_ams values(eval(if(state="RUNNING" AND (sourcetype="bambu:telemetry" OR channel="tool") AND coalesce(to_tool,active_nozzle) IN ("left","right"),coalesce(to_tool,active_nozzle),null()))) AS observed_nozzles by host job_id
+| where sourcetype="bambu:job" AND (isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED")
 | eval completion_key=coalesce(job_id,"legacy:".printf("%.3f",_time))
 | dedup host completion_key
 | eval start_epoch=coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)), end_epoch=_time
 | where isnotnull(start_epoch) AND start_epoch&lt;=end_epoch
 | eval job_key=coalesce(job_id,"legacy"), window_start=floor(start_epoch), window_end=ceil(end_epoch)+1
 | eval start_epoch=printf("%.3f",start_epoch), end_epoch=printf("%.3f",end_epoch)
-| eval Finished=strftime(_time,"%Y-%m-%d %H:%M:%S"), Started=strftime(start_epoch,"%Y-%m-%d %H:%M:%S"), Printer=host, Print=coalesce(trim(name),"Unnamed print"), Result=outcome, Layers=total_layers, Duration=tostring(observed_s,"duration"), Pauses=pause_count, StartObserved=if(start_observed="true","Yes","No"), AMSSwitches=if(isnull(ams_source_switches),"Not tracked",tostring(ams_source_switches)), ToolSwitches=if(isnull(tool_switches),"Not tracked",tostring(tool_switches))
+| eval Finished=strftime(_time,"%Y-%m-%d %H:%M:%S"), Started=strftime(start_epoch,"%Y-%m-%d %H:%M:%S"), Printer=host, Print=coalesce(trim(name),"Unnamed print"), Result=outcome, Layers=total_layers, Duration=tostring(observed_s,"duration"), Pauses=pause_count, StartObserved=if(start_observed="true","Yes","No"), AMSSwitches=case(has_route=1,tostring(corrected_ams),isnull(ams_source_switches),"Not tracked",true(),tostring(ams_source_switches)), ToolSwitches=if(isnull(tool_switches),"Not tracked",tostring(tool_switches)), Nozzles=coalesce(mvjoin(observed_nozzles,", "),"Unknown")
 | sort 0 - _time
 | dedup Printer job_key start_epoch end_epoch
-| table Finished Started Printer Print Result Layers Duration Pauses StartObserved AMSSwitches ToolSwitches job_key start_epoch end_epoch window_start window_end
+| table Finished Started Printer Print Result Layers Duration Pauses StartObserved AMSSwitches ToolSwitches Nozzles job_key start_epoch end_epoch window_start window_end
 </query>
           <earliest>$period.earliest$</earliest>
           <latest>$period.latest$</latest>
         </search>
         <option name="drilldown">row</option>
         <option name="count">20</option>
-        <fields>Finished,Started,Printer,Print,Result,Layers,Duration,Pauses,StartObserved,AMSSwitches,ToolSwitches</fields>
+        <fields>Finished,Started,Printer,Print,Result,Layers,Duration,Pauses,StartObserved,AMSSwitches,ToolSwitches,Nozzles</fields>
         <drilldown>
           <link>bambu_print_job_details?form.job_host=$row.Printer|u$&amp;form.job_key=$row.job_key|u$&amp;form.job_start=$row.start_epoch|u$&amp;form.job_end=$row.end_epoch|u$&amp;form.window_start=$row.window_start|u$&amp;form.window_end=$row.window_end|u$</link>
         </drilldown>

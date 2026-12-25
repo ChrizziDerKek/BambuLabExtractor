@@ -3,23 +3,45 @@
   <description>Grams are estimated from the reported spool capacity and AMS percentage. Ranges show readings for the same slot and profile over the 24 hours ending at its latest report. They are not scale measurements. The time filter applies to usage and history.</description>
   <search id="bambu_filament_usage_base">
     <query>
-index=bambulab_data source="bambu-cloud" host=$printer|s$ job_id=* (sourcetype="bambu:job" OR sourcetype="bambu:status" OR (sourcetype="bambu:filament" channel="ams" action IN ("source_initial","source_loaded","source_unloaded","source_switched")))
+index=bambulab_data source="bambu-cloud" host=$printer|s$ job_id=* (sourcetype="bambu:job" OR sourcetype="bambu:status" OR sourcetype="bambu:filament")
+| eval route_assignment=if(sourcetype="bambu:filament" AND channel="extruder" AND tool IN ("left","right") AND isnotnull(to_slot_word_raw),1,0), route_global=if(sourcetype="bambu:filament" AND channel="ams",1,0)
+| eval route_tool=case(route_assignment=1,tool,route_global=1,coalesce(active_nozzle,"legacy"))
+| eventstats max(route_assignment) AS has_route by host job_id
+| eval route_word=if(route_assignment=1,tonumber(to_slot_word_raw),null()), route_dest=case(route_word&gt;=0 AND route_word&lt;=15,route_word,route_word=65279,255,route_word=65280,254,route_assignment=1,-1)
+| eval metadata_tray=case(route_global=1 AND to_tray_raw&gt;=0 AND to_tray_raw&lt;=15,tonumber(to_tray_raw),route_assignment=1 AND route_dest&gt;=0 AND route_dest&lt;=15,route_dest)
+| eventstats values(eval(if(route_global=1,to_material,null()))) AS route_material values(eval(if(route_global=1,to_sub_brand,null()))) AS route_product values(eval(if(route_global=1,upper(to_rgba),null()))) AS route_rgba by host job_id metadata_tray
+| eval route_material=if(mvcount(route_material)=1,mvindex(route_material,0),null()), route_product=if(mvcount(route_product)=1,mvindex(route_product,0),null()), route_rgba=if(mvcount(route_rgba)=1,mvindex(route_rgba,0),null())
+| eval route_previous=case(from_slot_word_raw&gt;=0 AND from_slot_word_raw&lt;=15,tonumber(from_slot_word_raw),from_slot_word_raw=65279,255,from_slot_word_raw=65280,254,isnotnull(from_slot_word_raw),-1)
+| sort 0 host job_id _time
+| streamstats current=f last(eval(if(route_assignment=1 AND route_dest!=255,route_dest,null()))) AS route_last_selected last(eval(if(route_assignment=1 AND route_dest!=255,coalesce(route_material,"Unknown"),null()))) AS route_last_material last(eval(if(route_assignment=1 AND route_dest!=255,coalesce(route_product,"Unknown"),null()))) AS route_last_product last(eval(if(route_assignment=1 AND route_dest!=255,coalesce(route_rgba,"Unknown"),null()))) AS route_last_rgba by host job_id route_tool
+| eval corrected_action=case(route_assignment=1 AND action="assignment_initial","source_initial",route_assignment=1 AND route_dest=-1 AND route_previous!=route_dest,"source_unknown",route_assignment=1 AND route_dest&gt;=0 AND route_previous!=route_dest AND route_dest=255,"source_unloaded",route_assignment=1 AND route_dest&gt;=0 AND route_previous!=route_dest AND route_last_selected&gt;=0 AND route_last_selected!=route_dest,"source_switched",route_assignment=1 AND route_dest&gt;=0 AND route_previous!=route_dest,"source_loaded")
+| where NOT (route_global=1 AND coalesce(has_route,0)=1)
+| eval route_derived=if(isnotnull(corrected_action),1,0), action=coalesce(corrected_action,action), channel=if(route_derived=1,"ams",channel)
+| eval to_tray_raw=if(route_derived=1,route_dest,to_tray_raw), previous_tray_raw=if(route_derived=1,route_previous,previous_tray_raw), from_tray_raw=if(route_derived=1 AND action="source_switched",route_last_selected,from_tray_raw), via_unload=if(route_derived=1 AND action="source_switched",if(route_previous=255,"true","false"),via_unload)
+| eval to_source=if(route_derived=1,case(route_dest=254,"External spool",route_dest=255,"No tray reported",route_dest=-1,"Unknown route",route_dest&gt;=0 AND route_dest&lt;=15,"AMS ".(floor(route_dest/4)+1).", slot ".((route_dest%4)+1)),to_source), from_source=if(route_derived=1 AND action="source_switched",case(route_last_selected=254,"External spool",route_last_selected&gt;=0 AND route_last_selected&lt;=15,"AMS ".(floor(route_last_selected/4)+1).", slot ".((route_last_selected%4)+1)),from_source)
+| eval to_material=if(route_derived=1,route_material,to_material), to_sub_brand=if(route_derived=1,route_product,to_sub_brand), to_rgba=if(route_derived=1,route_rgba,to_rgba), from_material=if(route_derived=1 AND action="source_switched",route_last_material,from_material), from_sub_brand=if(route_derived=1 AND action="source_switched",route_last_product,from_sub_brand), from_rgba=if(route_derived=1 AND action="source_switched",route_last_rgba,from_rgba)
+| eval previous_source=if(route_derived=1,case(route_previous=254,"External spool",route_previous=255,"No tray reported",route_previous=-1,"Unknown route",route_previous&gt;=0 AND route_previous&lt;=15,"AMS ".(floor(route_previous/4)+1).", slot ".((route_previous%4)+1)),previous_source)
+| eval previous_material=if(route_derived=1 AND route_previous=route_last_selected,route_last_material,previous_material), previous_rgba=if(route_derived=1 AND route_previous=route_last_selected,route_last_rgba,previous_rgba)
+| eval ams_switch=if(sourcetype="bambu:filament" AND channel="ams" AND action="source_switched" AND to_tray_raw&gt;=0 AND to_tray_raw&lt;=15 AND (coalesce(from_tray_raw,previous_tray_raw)&gt;=0 AND coalesce(from_tray_raw,previous_tray_raw)&lt;=15),1,0)
 | where sourcetype!="bambu:job" OR ((isnull(job_event) OR job_event="end") AND outcome IN ("FINISH","FAILED"))
 | addinfo
 | eval terminal=if(sourcetype="bambu:job",_time,null()), observation_start=if(sourcetype="bambu:job",coalesce(tonumber(observed_from_ms)/1000,tonumber(observed_from)),null())
 | eventstats max(terminal) AS job_end min(observation_start) AS job_start by host job_id
 | where isnotnull(job_end) AND isnotnull(job_start) AND job_start&gt;=info_min_time AND _time&gt;=job_start AND _time&lt;=job_end
-| eval source_event=if(sourcetype="bambu:filament",1,0), priority=case(sourcetype="bambu:job",3,source_event=1,2,true(),1)
+| eval source_event=if(sourcetype="bambu:filament" AND channel="ams" AND like(action,"source_%"),1,0), tool_event=if(sourcetype="bambu:filament" AND channel="tool",1,0)
+| where source_event=1 OR tool_event=1 OR sourcetype IN ("bambu:job","bambu:status")
+| eval priority=case(sourcetype="bambu:job",4,tool_event=1,3,source_event=1,2,true(),1)
 | eval source_tray=if(source_event=1,tonumber(to_tray_raw),null()), source_material=if(source_event=1,coalesce(to_material,"Unknown"),null()), source_product=if(source_event=1,coalesce(to_sub_brand,"Unknown"),null()), normalized_rgba=upper(to_rgba)
-| eval source_rgb=if(source_event=1,if((len(normalized_rgba)=6 OR len(normalized_rgba)=8) AND normalized_rgba=replace(normalized_rgba,"[^0-9A-F]",""),"#".substr(normalized_rgba,1,6),"Unknown"),null()), reported_phase=if(sourcetype="bambu:job",outcome,state)
+| eval source_rgb=if(source_event=1,if((len(normalized_rgba)=6 OR len(normalized_rgba)=8) AND normalized_rgba=replace(normalized_rgba,"[^0-9A-F]",""),"#".substr(normalized_rgba,1,6),"Unknown"),null()), reported_phase=if(sourcetype="bambu:job",outcome,state), reported_tool=if(tool_event=1,to_tool,active_nozzle)
 | sort 0 host job_id _time priority
-| streamstats last(source_tray) AS tray last(source_material) AS Material last(source_product) AS Product last(source_rgb) AS Color last(reported_phase) AS phase by host job_id
+| streamstats last(eval(if(source_event=1 AND route_tool="left",source_tray,null()))) AS left_tray last(eval(if(source_event=1 AND route_tool="left",source_material,null()))) AS left_material last(eval(if(source_event=1 AND route_tool="left",source_product,null()))) AS left_product last(eval(if(source_event=1 AND route_tool="left",source_rgb,null()))) AS left_rgb last(eval(if(source_event=1 AND route_tool="right",source_tray,null()))) AS right_tray last(eval(if(source_event=1 AND route_tool="right",source_material,null()))) AS right_material last(eval(if(source_event=1 AND route_tool="right",source_product,null()))) AS right_product last(eval(if(source_event=1 AND route_tool="right",source_rgb,null()))) AS right_rgb last(source_tray) AS global_tray last(source_material) AS global_material last(source_product) AS global_product last(source_rgb) AS global_rgb last(reported_phase) AS phase last(reported_tool) AS active_tool by host job_id
+| eval tray=case(has_route=1 AND active_tool="left",left_tray,has_route=1 AND active_tool="right",right_tray,coalesce(has_route,0)=0 AND coalesce(active_tool,"left")!="right",global_tray), Material=case(has_route=1 AND active_tool="left",left_material,has_route=1 AND active_tool="right",right_material,coalesce(has_route,0)=0,global_material), Product=case(has_route=1 AND active_tool="left",left_product,has_route=1 AND active_tool="right",right_product,coalesce(has_route,0)=0,global_product), Color=case(has_route=1 AND active_tool="left",left_rgb,has_route=1 AND active_tool="right",right_rgb,coalesce(has_route,0)=0,global_rgb)
 | sort 0 host job_id -_time -priority
 | streamstats current=f last(_time) AS next_epoch by host job_id
-| eval interval_s=if(isnotnull(next_epoch) AND next_epoch&gt;=_time, next_epoch-_time,0), running_s=if(phase="RUNNING",interval_s,0), selection=if(source_event=1 AND action IN ("source_loaded","source_switched"),1,0), changed=if(source_event=1 AND action="source_switched",1,0)
+| eval interval_s=if(isnotnull(next_epoch) AND next_epoch&gt;=_time,next_epoch-_time,0), running_s=if(phase="RUNNING",interval_s,0), selection=if(source_event=1 AND action IN ("source_loaded","source_switched") AND (coalesce(has_route,0)=0 OR route_tool=active_tool) AND source_tray=tray,1,0), changed=if(selection=1 AND ams_switch=1,1,0)
 | where tray&gt;=0 AND tray&lt;=15 AND (interval_s&gt;0 OR selection=1)
-| eval slot_label="AMS ".(floor(tray/4)+1).", slot ".((tray%4)+1), used_until=if(interval_s&gt;0,next_epoch,_time)
-| stats sum(interval_s) AS selected_s sum(running_s) AS running_s sum(selection) AS Selections sum(changed) AS SwitchIns dc(job_id) AS Observations max(used_until) AS last_seen values(slot_label) AS Slots by host Material Product Color
+| eval Material=coalesce(Material,"Unknown"), Product=coalesce(Product,"Unknown"), Color=coalesce(Color,"Unknown"), slot_label="AMS ".(floor(tray/4)+1).", slot ".((tray%4)+1), used_until=if(interval_s&gt;0,next_epoch,_time), Nozzles=coalesce(active_tool,"Unknown")
+| stats sum(interval_s) AS selected_s sum(running_s) AS running_s sum(selection) AS Selections sum(changed) AS SwitchIns dc(job_id) AS Observations max(used_until) AS last_seen values(slot_label) AS Slots values(Nozzles) AS Nozzles by host Material Product Color
 | eval Printer=host, "Selected time"=tostring(round(selected_s),"duration"), "Running time"=tostring(round(running_s),"duration"), "Last selected"=strftime(last_seen,"%Y-%m-%d %H:%M:%S"), "Running minutes"=round(running_s/60,2), "Selected minutes"=round(selected_s/60,2)
 | sort 0 - selected_s Printer Material Product Color
 </query>
@@ -71,9 +93,9 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
 | eventstats count(pct) AS n_readings min(pct) AS low_pct max(pct) AS high_pct by host ams_id Slot
 | where _time=asof
 | dedup host ams_id Slot
-| eval grams=if(isnotnull(capacity) AND isnotnull(pct),round(capacity*pct/100),null()), spread=case(isnull(low_pct),"—",low_pct=high_pct,printf("%g%%",low_pct),true(),printf("%g–%g%%",low_pct,high_pct))
-| eval gram_range=case(isnull(capacity) OR isnull(low_pct),"—",low_pct=high_pct,printf("%.0f",capacity*low_pct/100),true(),printf("%.0f–%.0f",capacity*low_pct/100,capacity*high_pct/100))
-| eval Material=coalesce(Material,"Unknown / empty"), Product=coalesce(Product,"—"), Color=coalesce(Color,"—"), "AMS (%)"=if(isnull(pct),"—",printf("%g",pct)), "Est. left (g)"=if(isnull(grams),"—",printf("%.0f",grams)), "Reported range"=spread, "Est. range (g)"=gram_range, "Last seen"=strftime(_time,"%Y-%m-%d %H:%M:%S"), "Sample age"=tostring(floor(max(0,now()-_time)),"duration")
+| eval grams=if(isnotnull(capacity) AND isnotnull(pct),round(capacity*pct/100),null()), spread=case(isnull(low_pct),"-",low_pct=high_pct,printf("%g%%",low_pct),true(),printf("%g–%g%%",low_pct,high_pct))
+| eval gram_range=case(isnull(capacity) OR isnull(low_pct),"-",low_pct=high_pct,printf("%.0f",capacity*low_pct/100),true(),printf("%.0f–%.0f",capacity*low_pct/100,capacity*high_pct/100))
+| eval Material=coalesce(Material,"Unknown / empty"), Product=coalesce(Product,"-"), Color=coalesce(Color,"-"), "AMS (%)"=if(isnull(pct),"-",printf("%g",pct)), "Est. left (g)"=if(isnull(grams),"-",printf("%.0f",grams)), "Reported range"=spread, "Est. range (g)"=gram_range, "Last seen"=strftime(_time,"%Y-%m-%d %H:%M:%S"), "Sample age"=tostring(floor(max(0,now()-_time)),"duration")
 | sort 0 Printer AMS Slot
 | table Printer AMS Slot Material Product Color "AMS (%)" "Est. left (g)" "Reported range" "Est. range (g)" "Last seen" "Sample age"
 </query>
@@ -92,7 +114,7 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
       <table id="bambu_filament_usage">
         <title>Recorded usage by filament profile</title>
         <search base="bambu_filament_usage_base">
-          <query>| table Printer Material Product Color Observations Selections SwitchIns "Selected time" "Running time" Slots "Last selected"</query>
+          <query>| table Printer Material Product Color Observations Selections SwitchIns "Selected time" "Running time" Slots Nozzles "Last selected"</query>
         </search>
         <option name="drilldown">none</option>
         <option name="count">25</option>
@@ -150,9 +172,9 @@ index=bambulab_data source="bambu-cloud" host=$printer|s$ sourcetype="bambu:ams"
   <row>
     <panel>
       <html>
-        <p>Selected time is the time between reported AMS source selections and the next source or completed job boundary. Running time counts only the intervals in RUNNING state; pauses and preparation are excluded. Both are observations, not extrusion or consumption measurements.</p>
-        <p>Observations counts completed job observations, Selections counts reported loads and source switches, and SwitchIns counts transitions to a different source. Profile totals combine identical material, product and RGB color, even if a spool was replaced. Unknown metadata stays unknown. Older sampled jobs, ongoing jobs and jobs crossing the selected range are excluded from usage totals.</p>
-        <p>An AMS estimate can rise again during a print. The inventory preserves the last reported percentage. Missing percentage or capacity leaves the corresponding estimate blank (—). The range resets after a detected slot or profile change. An identical replacement spool can be indistinguishable.</p>
+        <p>Selected time uses the source assigned to the active nozzle until the next event or job boundary. Nozzle switches suspend usage of the inactive spool. Running time counts only intervals in RUNNING state. External or unknown sources are not attributed to an AMS spool. Both times are observations, not extrusion or consumption measurements.</p>
+        <p>Observations counts completed job observations, Selections counts observed loads and source switches on the active nozzle, and SwitchIns counts transitions between AMS slots on the same nozzle. A return to an already loaded nozzle is not a filament switch. Profile totals combine identical material, product and RGB color, even if a spool was replaced. Metadata is used only when a single profile is reported for the slot during the job; otherwise conflicting values stay unknown. Older sampled jobs, ongoing jobs and jobs crossing the selected range are excluded from usage totals.</p>
+        <p>An AMS estimate can rise again during a print. The inventory preserves the last reported percentage. Missing percentage or capacity leaves the corresponding estimate blank (-). The range resets after a detected slot or profile change. An identical replacement spool can be indistinguishable.</p>
       </html>
     </panel>
   </row>
