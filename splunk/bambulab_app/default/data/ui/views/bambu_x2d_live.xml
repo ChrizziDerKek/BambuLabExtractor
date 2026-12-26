@@ -208,8 +208,8 @@
         "strokeColor": "#0B121B",
         "strokeOpacity": 0,
         "strokeWidth": 1,
-        "rx": 6,
-        "ry": 6
+        "rx": 5,
+        "ry": 5
       },
       "dataSources": {
         "primary": "ds_printer"
@@ -220,7 +220,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('stamp') | lastPoint()",
         "majorColor": "#A9C0D0",
-        "majorFontSize": 18,
+        "majorFontSize": 16,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -235,7 +235,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('work') | lastPoint()",
         "majorColor": "> primary | seriesByName('work_ink') | lastPoint()",
-        "majorFontSize": 19,
+        "majorFontSize": 17,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -250,7 +250,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('light') | lastPoint()",
         "majorColor": "> primary | seriesByName('light_text') | lastPoint()",
-        "majorFontSize": 19,
+        "majorFontSize": 17,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -281,7 +281,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('progress_text') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 41,
+        "majorFontSize": 37,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -296,7 +296,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('status') | lastPoint()",
         "majorColor": "> primary | seriesByName('status_ink') | lastPoint()",
-        "majorFontSize": 24,
+        "majorFontSize": 22,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -311,7 +311,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('print_title') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 21,
+        "majorFontSize": 19,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -326,7 +326,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('layer_text') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 24,
+        "majorFontSize": 22,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -341,7 +341,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('remaining') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 23,
+        "majorFontSize": 21,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -356,7 +356,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('feed') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 18,
+        "majorFontSize": 16,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -371,7 +371,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('left_temp') | lastPoint()",
         "majorColor": "> primary | seriesByName('left_tool_ink') | lastPoint()",
-        "majorFontSize": 29,
+        "majorFontSize": 26,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -386,7 +386,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('right_temp') | lastPoint()",
         "majorColor": "> primary | seriesByName('right_tool_ink') | lastPoint()",
-        "majorFontSize": 29,
+        "majorFontSize": 26,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -401,7 +401,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('bed_temp') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 29,
+        "majorFontSize": 26,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -416,7 +416,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('chamber_temp') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 29,
+        "majorFontSize": 26,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -431,7 +431,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('ambience') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 18,
+        "majorFontSize": 16,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -446,7 +446,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('ams_stamp') | lastPoint()",
         "majorColor": "#A9C0D0",
-        "majorFontSize": 16,
+        "majorFontSize": 14,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -476,7 +476,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('product1') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 18,
+        "majorFontSize": 16,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -507,7 +507,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('pct_text1') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 20,
+        "majorFontSize": 18,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -522,7 +522,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('estimate1') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 21,
+        "majorFontSize": 19,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -537,7 +537,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('rgb1') | lastPoint()",
         "majorColor": "#B7CDDA",
-        "majorFontSize": 16,
+        "majorFontSize": 14,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -552,7 +552,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('range_text1') | lastPoint()",
         "majorColor": "#9EB4C5",
-        "majorFontSize": 15,
+        "majorFontSize": 14,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -582,7 +582,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('product2') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 18,
+        "majorFontSize": 16,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -613,7 +613,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('pct_text2') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 20,
+        "majorFontSize": 18,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -628,7 +628,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('estimate2') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 21,
+        "majorFontSize": 19,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -643,7 +643,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('rgb2') | lastPoint()",
         "majorColor": "#B7CDDA",
-        "majorFontSize": 16,
+        "majorFontSize": 14,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -658,7 +658,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('range_text2') | lastPoint()",
         "majorColor": "#9EB4C5",
-        "majorFontSize": 15,
+        "majorFontSize": 14,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -688,7 +688,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('product3') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 18,
+        "majorFontSize": 16,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -719,7 +719,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('pct_text3') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 20,
+        "majorFontSize": 18,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -734,7 +734,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('estimate3') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 21,
+        "majorFontSize": 19,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -749,7 +749,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('rgb3') | lastPoint()",
         "majorColor": "#B7CDDA",
-        "majorFontSize": 16,
+        "majorFontSize": 14,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -764,7 +764,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('range_text3') | lastPoint()",
         "majorColor": "#9EB4C5",
-        "majorFontSize": 15,
+        "majorFontSize": 14,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -794,7 +794,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('product4') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 18,
+        "majorFontSize": 16,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -825,7 +825,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('pct_text4') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 20,
+        "majorFontSize": 18,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -840,7 +840,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('estimate4') | lastPoint()",
         "majorColor": "#ECF5F7",
-        "majorFontSize": 21,
+        "majorFontSize": 19,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -855,7 +855,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('rgb4') | lastPoint()",
         "majorColor": "#B7CDDA",
-        "majorFontSize": 16,
+        "majorFontSize": 14,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -870,7 +870,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('range_text4') | lastPoint()",
         "majorColor": "#9EB4C5",
-        "majorFontSize": 15,
+        "majorFontSize": 14,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -885,7 +885,7 @@
       "options": {
         "majorValue": "> primary | seriesByName('active_tool_text') | lastPoint()",
         "majorColor": "> primary | seriesByName('tool_ink') | lastPoint()",
-        "majorFontSize": 18,
+        "majorFontSize": 16,
         "backgroundColor": "transparent",
         "sparklineDisplay": "off",
         "trendDisplay": "off",
@@ -956,8 +956,8 @@
       "layout_x2d": {
         "type": "absolute",
         "options": {
-          "width": 1860,
-          "height": 704,
+          "width": 1674,
+          "height": 634,
           "display": "auto",
           "backgroundColor": "#0B121B"
         },
@@ -966,70 +966,70 @@
             "type": "block",
             "item": "viz_reel_1",
             "position": {
-              "x": 101,
-              "y": 105,
-              "w": 60,
-              "h": 93
+              "x": 91,
+              "y": 95,
+              "w": 54,
+              "h": 83
             }
           },
           {
             "type": "block",
             "item": "viz_reel_2",
             "position": {
-              "x": 180,
-              "y": 105,
-              "w": 60,
-              "h": 93
+              "x": 162,
+              "y": 95,
+              "w": 54,
+              "h": 83
             }
           },
           {
             "type": "block",
             "item": "viz_reel_3",
             "position": {
-              "x": 259,
-              "y": 105,
-              "w": 60,
-              "h": 93
+              "x": 233,
+              "y": 95,
+              "w": 54,
+              "h": 83
             }
           },
           {
             "type": "block",
             "item": "viz_reel_4",
             "position": {
-              "x": 338,
-              "y": 105,
-              "w": 60,
-              "h": 93
+              "x": 304,
+              "y": 95,
+              "w": 54,
+              "h": 83
             }
           },
           {
             "type": "block",
             "item": "viz_backlight",
             "position": {
-              "x": 106,
-              "y": 332,
-              "w": 286,
-              "h": 218
+              "x": 95,
+              "y": 299,
+              "w": 258,
+              "h": 196
             }
           },
           {
             "type": "block",
             "item": "viz_lamp",
             "position": {
-              "x": 127,
-              "y": 317,
-              "w": 247,
-              "h": 13
+              "x": 114,
+              "y": 285,
+              "w": 223,
+              "h": 12
             }
           },
           {
             "type": "block",
             "item": "viz_work_led",
             "position": {
-              "x": 363,
-              "y": 275,
-              "w": 39,
-              "h": 11
+              "x": 327,
+              "y": 248,
+              "w": 35,
+              "h": 9
             }
           },
           {
@@ -1038,17 +1038,17 @@
             "position": {
               "x": 0,
               "y": 0,
-              "w": 1860,
-              "h": 704
+              "w": 1674,
+              "h": 634
             }
           },
           {
             "type": "block",
             "item": "viz_feed_led_1",
             "position": {
-              "x": 125,
-              "y": 180,
-              "w": 13,
+              "x": 113,
+              "y": 162,
+              "w": 11,
               "h": 5
             }
           },
@@ -1056,9 +1056,9 @@
             "type": "block",
             "item": "viz_feed_led_2",
             "position": {
-              "x": 204,
-              "y": 180,
-              "w": 13,
+              "x": 184,
+              "y": 162,
+              "w": 11,
               "h": 5
             }
           },
@@ -1066,9 +1066,9 @@
             "type": "block",
             "item": "viz_feed_led_3",
             "position": {
-              "x": 283,
-              "y": 180,
-              "w": 13,
+              "x": 255,
+              "y": 162,
+              "w": 11,
               "h": 5
             }
           },
@@ -1076,9 +1076,9 @@
             "type": "block",
             "item": "viz_feed_led_4",
             "position": {
-              "x": 362,
-              "y": 180,
-              "w": 13,
+              "x": 326,
+              "y": 162,
+              "w": 12,
               "h": 5
             }
           },
@@ -1086,460 +1086,460 @@
             "type": "block",
             "item": "viz_fresh_dot",
             "position": {
-              "x": 1588,
-              "y": 28,
-              "w": 12,
-              "h": 12
+              "x": 1429,
+              "y": 25,
+              "w": 11,
+              "h": 11
             }
           },
           {
             "type": "block",
             "item": "viz_stamp",
             "position": {
-              "x": 1603,
-              "y": 12,
-              "w": 234,
-              "h": 44
+              "x": 1443,
+              "y": 11,
+              "w": 210,
+              "h": 39
             }
           },
           {
             "type": "block",
             "item": "viz_work",
             "position": {
-              "x": 291,
-              "y": 637,
-              "w": 160,
-              "h": 40
+              "x": 262,
+              "y": 573,
+              "w": 144,
+              "h": 36
             }
           },
           {
             "type": "block",
             "item": "viz_light",
             "position": {
-              "x": 82,
-              "y": 637,
-              "w": 158,
-              "h": 40
+              "x": 74,
+              "y": 573,
+              "w": 142,
+              "h": 36
             }
           },
           {
             "type": "block",
             "item": "viz_completion",
             "position": {
-              "x": 514,
-              "y": 72,
-              "w": 244,
-              "h": 244
+              "x": 463,
+              "y": 65,
+              "w": 219,
+              "h": 219
             }
           },
           {
             "type": "block",
             "item": "viz_progress_text",
             "position": {
-              "x": 555,
-              "y": 162,
-              "w": 162,
-              "h": 80
+              "x": 500,
+              "y": 146,
+              "w": 145,
+              "h": 72
             }
           },
           {
             "type": "block",
             "item": "viz_status",
             "position": {
-              "x": 820,
-              "y": 90,
-              "w": 512,
-              "h": 54
+              "x": 738,
+              "y": 81,
+              "w": 461,
+              "h": 49
             }
           },
           {
             "type": "block",
             "item": "viz_print_title",
             "position": {
-              "x": 800,
-              "y": 135,
-              "w": 552,
-              "h": 48
+              "x": 720,
+              "y": 122,
+              "w": 497,
+              "h": 43
             }
           },
           {
             "type": "block",
             "item": "viz_layer_text",
             "position": {
-              "x": 805,
-              "y": 247,
-              "w": 174,
-              "h": 50
+              "x": 725,
+              "y": 222,
+              "w": 156,
+              "h": 45
             }
           },
           {
             "type": "block",
             "item": "viz_remaining",
             "position": {
-              "x": 989,
-              "y": 247,
-              "w": 174,
-              "h": 50
+              "x": 890,
+              "y": 222,
+              "w": 157,
+              "h": 45
             }
           },
           {
             "type": "block",
             "item": "viz_active_tool",
             "position": {
-              "x": 1173,
-              "y": 239,
-              "w": 174,
-              "h": 31
+              "x": 1056,
+              "y": 215,
+              "w": 156,
+              "h": 28
             }
           },
           {
             "type": "block",
             "item": "viz_feed",
             "position": {
-              "x": 1173,
-              "y": 267,
-              "w": 174,
-              "h": 33
+              "x": 1056,
+              "y": 240,
+              "w": 156,
+              "h": 30
             }
           },
           {
             "type": "block",
             "item": "viz_left_temp",
             "position": {
-              "x": 1406,
-              "y": 129,
-              "w": 196,
-              "h": 54
+              "x": 1265,
+              "y": 116,
+              "w": 177,
+              "h": 49
             }
           },
           {
             "type": "block",
             "item": "viz_right_temp",
             "position": {
-              "x": 1630,
-              "y": 129,
-              "w": 196,
-              "h": 54
+              "x": 1467,
+              "y": 116,
+              "w": 176,
+              "h": 49
             }
           },
           {
             "type": "block",
             "item": "viz_bed_temp",
             "position": {
-              "x": 1406,
-              "y": 255,
-              "w": 196,
-              "h": 54
+              "x": 1265,
+              "y": 230,
+              "w": 177,
+              "h": 48
             }
           },
           {
             "type": "block",
             "item": "viz_chamber_temp",
             "position": {
-              "x": 1630,
-              "y": 255,
-              "w": 196,
-              "h": 54
+              "x": 1467,
+              "y": 230,
+              "w": 176,
+              "h": 48
             }
           },
           {
             "type": "block",
             "item": "viz_ambience",
             "position": {
-              "x": 1009,
-              "y": 350,
-              "w": 318,
-              "h": 44
+              "x": 908,
+              "y": 315,
+              "w": 286,
+              "h": 40
             }
           },
           {
             "type": "block",
             "item": "viz_ams_stamp",
             "position": {
-              "x": 1584,
-              "y": 350,
-              "w": 224,
-              "h": 44
+              "x": 1426,
+              "y": 315,
+              "w": 201,
+              "h": 40
             }
           },
           {
             "type": "block",
             "item": "viz_color_1",
             "position": {
-              "x": 619,
-              "y": 421,
-              "w": 23,
-              "h": 20
+              "x": 557,
+              "y": 379,
+              "w": 21,
+              "h": 18
             }
           },
           {
             "type": "block",
             "item": "viz_product1",
             "position": {
-              "x": 529,
-              "y": 443,
-              "w": 270,
-              "h": 34
+              "x": 476,
+              "y": 399,
+              "w": 243,
+              "h": 30
             }
           },
           {
             "type": "block",
             "item": "viz_fill_1",
             "position": {
-              "x": 592,
-              "y": 449,
-              "w": 144,
-              "h": 144
+              "x": 533,
+              "y": 404,
+              "w": 129,
+              "h": 130
             }
           },
           {
             "type": "block",
             "item": "viz_pct_text1",
             "position": {
-              "x": 616,
-              "y": 502,
-              "w": 96,
-              "h": 48
+              "x": 554,
+              "y": 452,
+              "w": 87,
+              "h": 43
             }
           },
           {
             "type": "block",
             "item": "viz_estimate1",
             "position": {
-              "x": 554,
-              "y": 565,
-              "w": 220,
-              "h": 38
+              "x": 499,
+              "y": 509,
+              "w": 198,
+              "h": 34
             }
           },
           {
             "type": "block",
             "item": "viz_rgb1",
             "position": {
-              "x": 555,
-              "y": 599,
-              "w": 218,
-              "h": 32
+              "x": 500,
+              "y": 539,
+              "w": 196,
+              "h": 29
             }
           },
           {
             "type": "block",
             "item": "viz_range_text1",
             "position": {
-              "x": 525,
-              "y": 630,
-              "w": 278,
-              "h": 34
+              "x": 473,
+              "y": 567,
+              "w": 250,
+              "h": 31
             }
           },
           {
             "type": "block",
             "item": "viz_color_2",
             "position": {
-              "x": 955,
-              "y": 421,
-              "w": 23,
-              "h": 20
+              "x": 860,
+              "y": 379,
+              "w": 20,
+              "h": 18
             }
           },
           {
             "type": "block",
             "item": "viz_product2",
             "position": {
-              "x": 865,
-              "y": 443,
-              "w": 270,
-              "h": 34
+              "x": 779,
+              "y": 399,
+              "w": 243,
+              "h": 30
             }
           },
           {
             "type": "block",
             "item": "viz_fill_2",
             "position": {
-              "x": 928,
-              "y": 449,
-              "w": 144,
-              "h": 144
+              "x": 835,
+              "y": 404,
+              "w": 130,
+              "h": 130
             }
           },
           {
             "type": "block",
             "item": "viz_pct_text2",
             "position": {
-              "x": 952,
-              "y": 502,
-              "w": 96,
-              "h": 48
+              "x": 857,
+              "y": 452,
+              "w": 86,
+              "h": 43
             }
           },
           {
             "type": "block",
             "item": "viz_estimate2",
             "position": {
-              "x": 890,
-              "y": 565,
-              "w": 220,
-              "h": 38
+              "x": 801,
+              "y": 509,
+              "w": 198,
+              "h": 34
             }
           },
           {
             "type": "block",
             "item": "viz_rgb2",
             "position": {
-              "x": 891,
-              "y": 599,
-              "w": 218,
-              "h": 32
+              "x": 802,
+              "y": 539,
+              "w": 196,
+              "h": 29
             }
           },
           {
             "type": "block",
             "item": "viz_range_text2",
             "position": {
-              "x": 861,
-              "y": 630,
-              "w": 278,
-              "h": 34
+              "x": 775,
+              "y": 567,
+              "w": 250,
+              "h": 31
             }
           },
           {
             "type": "block",
             "item": "viz_color_3",
             "position": {
-              "x": 1291,
-              "y": 421,
-              "w": 23,
-              "h": 20
+              "x": 1162,
+              "y": 379,
+              "w": 21,
+              "h": 18
             }
           },
           {
             "type": "block",
             "item": "viz_product3",
             "position": {
-              "x": 1201,
-              "y": 443,
-              "w": 270,
-              "h": 34
+              "x": 1081,
+              "y": 399,
+              "w": 243,
+              "h": 30
             }
           },
           {
             "type": "block",
             "item": "viz_fill_3",
             "position": {
-              "x": 1264,
-              "y": 449,
-              "w": 144,
-              "h": 144
+              "x": 1138,
+              "y": 404,
+              "w": 129,
+              "h": 130
             }
           },
           {
             "type": "block",
             "item": "viz_pct_text3",
             "position": {
-              "x": 1288,
-              "y": 502,
-              "w": 96,
-              "h": 48
+              "x": 1159,
+              "y": 452,
+              "w": 87,
+              "h": 43
             }
           },
           {
             "type": "block",
             "item": "viz_estimate3",
             "position": {
-              "x": 1226,
-              "y": 565,
-              "w": 220,
-              "h": 38
+              "x": 1103,
+              "y": 509,
+              "w": 198,
+              "h": 34
             }
           },
           {
             "type": "block",
             "item": "viz_rgb3",
             "position": {
-              "x": 1227,
-              "y": 599,
-              "w": 218,
-              "h": 32
+              "x": 1104,
+              "y": 539,
+              "w": 197,
+              "h": 29
             }
           },
           {
             "type": "block",
             "item": "viz_range_text3",
             "position": {
-              "x": 1197,
-              "y": 630,
-              "w": 278,
-              "h": 34
+              "x": 1077,
+              "y": 567,
+              "w": 251,
+              "h": 31
             }
           },
           {
             "type": "block",
             "item": "viz_color_4",
             "position": {
-              "x": 1627,
-              "y": 421,
-              "w": 23,
-              "h": 20
+              "x": 1464,
+              "y": 379,
+              "w": 21,
+              "h": 18
             }
           },
           {
             "type": "block",
             "item": "viz_product4",
             "position": {
-              "x": 1537,
-              "y": 443,
-              "w": 270,
-              "h": 34
+              "x": 1383,
+              "y": 399,
+              "w": 243,
+              "h": 30
             }
           },
           {
             "type": "block",
             "item": "viz_fill_4",
             "position": {
-              "x": 1600,
-              "y": 449,
-              "w": 144,
-              "h": 144
+              "x": 1440,
+              "y": 404,
+              "w": 130,
+              "h": 130
             }
           },
           {
             "type": "block",
             "item": "viz_pct_text4",
             "position": {
-              "x": 1624,
-              "y": 502,
-              "w": 96,
-              "h": 48
+              "x": 1462,
+              "y": 452,
+              "w": 86,
+              "h": 43
             }
           },
           {
             "type": "block",
             "item": "viz_estimate4",
             "position": {
-              "x": 1562,
-              "y": 565,
-              "w": 220,
-              "h": 38
+              "x": 1406,
+              "y": 509,
+              "w": 198,
+              "h": 34
             }
           },
           {
             "type": "block",
             "item": "viz_rgb4",
             "position": {
-              "x": 1563,
-              "y": 599,
-              "w": 218,
-              "h": 32
+              "x": 1407,
+              "y": 539,
+              "w": 196,
+              "h": 29
             }
           },
           {
             "type": "block",
             "item": "viz_range_text4",
             "position": {
-              "x": 1533,
-              "y": 630,
-              "w": 278,
-              "h": 34
+              "x": 1380,
+              "y": 567,
+              "w": 250,
+              "h": 31
             }
           }
         ]
